@@ -14,7 +14,6 @@ using Aion.Components.Shared.Snackbar;
 using Aion.Components.Shortcuts;
 using Aion.Contracts.Database;
 using Aion.Contracts.Queries.Editing;
-using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Services;
@@ -72,8 +71,4 @@ public static class RegistrationExtensions
 
         return services;
     }
-
-    public static IServiceCollection AddTitleBarAction<TComponent>(this IServiceCollection services)
-        where TComponent : IComponent
-        => services.AddSingleton(new TitleBarAction(typeof(TComponent)));
 }

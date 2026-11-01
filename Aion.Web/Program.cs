@@ -22,7 +22,6 @@ using Mythetech.Framework.WebAssembly;
 using SqliteWasmBlazor;
 
 using WebApp = Aion.Web.App;
-using ComponentsApp = Aion.Components.App;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<WebApp>("#app");
@@ -62,7 +61,7 @@ builder.Services.AddSingleton<StorageRestoreService>();
 builder.Services.AddSingleton<IConnectionPrompt, BrowserConnectionPrompt>();
 builder.Services.AddSingleton<IConnectionSecretStore, NoConnectionSecretStore>();
 
-builder.Services.AddMessageBus(typeof(WebApp).Assembly, typeof(ComponentsApp).Assembly);
+builder.Services.AddMessageBus(typeof(WebApp).Assembly, typeof(Aion.Components.RegistrationExtensions).Assembly);
 
 // AddMessageBus re-registers IConsumer<T> types as Transient; restore the stateful ones as
 // singletons so the bus and every component share one instance
@@ -71,7 +70,7 @@ builder.Services.AddSingleton<WebPersistenceManager>();
 
 var host = builder.Build();
 
-host.Services.UseMessageBus(typeof(WebApp).Assembly, typeof(ComponentsApp).Assembly);
+host.Services.UseMessageBus(typeof(WebApp).Assembly, typeof(Aion.Components.RegistrationExtensions).Assembly);
 host.Services.UseSettingsFramework();
 host.Services.UsePluginFramework();
 

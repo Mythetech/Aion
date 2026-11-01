@@ -92,7 +92,7 @@ namespace Aion.Desktop
             appBuilder.Services.AddHttpClient();
             appBuilder.Services.AddPlatformDiagnostics();
 
-            appBuilder.RootComponents.Add<Components.App>("#app");
+            appBuilder.RootComponents.Add<App>("#app");
 
             // Framework services
             appBuilder.Services.AddDesktopServices(DesktopHost.Hermes);
@@ -100,7 +100,7 @@ namespace Aion.Desktop
             appBuilder.Services.AddDesktopAssetLoader();
             appBuilder.Services.AddNativeSecretManager("aion");
             appBuilder.Services.AddOnePasswordSecretManager();
-            appBuilder.Services.AddMessageBus(typeof(Program).Assembly, typeof(Components.App).Assembly);
+            appBuilder.Services.AddMessageBus(typeof(Program).Assembly, typeof(RegistrationExtensions).Assembly);
             appBuilder.Services.AddRuntimeEnvironment(isProd ? DesktopRuntimeEnvironment.Production() : DesktopRuntimeEnvironment.Development());
 
             appBuilder.Services.AddSingleton<IPlatformDetector, NativePlatformDetector>();
@@ -130,7 +130,6 @@ namespace Aion.Desktop
                 options.UpdateUrl = $"{AionDownloadConfiguration.UpdateBaseUrl}/{platform}";
                 options.Channel = channel;
             });
-            appBuilder.Services.AddTitleBarAction<UpdateButton>();
 
             // Async initialization
             appBuilder.Services.AddAsyncInitialization();
@@ -159,7 +158,7 @@ namespace Aion.Desktop
             var menuService = app.Services.GetRequiredService<INativeMenuService>();
             menuService.Initialize(app.MainWindow.MenuBar);
 
-            app.Services.UseMessageBus(typeof(Program).Assembly, typeof(Components.App).Assembly);
+            app.Services.UseMessageBus(typeof(Program).Assembly, typeof(RegistrationExtensions).Assembly);
             app.Services.UseSettingsFramework();
             app.Services.UsePluginFramework();
             app.Services.UseUpdateService();
