@@ -44,7 +44,14 @@
             <div class="no-drag hermes-no-drag aion-title-bar-search">
                 <SearchBar />
             </div>
-            <div class="aion-title-bar-spacer"></div>
+            <div class="aion-title-bar-spacer d-flex justify-end">
+                <div class="no-drag hermes-no-drag aion-title-bar-actions">
+                    @foreach (var action in TitleBarActions)
+                    {
+                        <DynamicComponent @key="action.ComponentType" Type="@action.ComponentType" />
+                    }
+                </div>
+            </div>
         </div>
     </Hermes.Blazor.Components.HermesTitleBar>
     <MudDrawer @bind-Open="@AppState.SideBarOpen" Variant="DrawerVariant.Mini" Style="overflow: hidden;">
@@ -122,6 +129,7 @@
     [Inject] protected IMessageBus Bus { get; set; } = default!;
     [Inject] protected QueryState QueryState { get; set; } = default!;
     [Inject] protected ILogger<MainLayout> Logger { get; set; } = default!;
+    [Inject] protected IEnumerable<TitleBarAction> TitleBarActions { get; set; } = default!;
 
     private AionThemeProvider _themeProvider = default!;
     private bool _assetsLoaded = false;

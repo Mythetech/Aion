@@ -1,0 +1,41 @@
+@using MudBlazor
+@using Aion.Components.Shared
+@using Aion.Components.Shared.Dialogs
+@using Aion.Components.Theme
+@using Mythetech.Framework.Desktop.Updates
+@using Mythetech.Framework.Desktop.Updates.Components
+@using Mythetech.Framework.Desktop.Updates.Events
+@using Mythetech.Framework.Infrastructure.MessageBus
+@using Color = MudBlazor.Color
+@inherits ComponentConsumer<UpdateAvailable>
+
+@if (UpdateService.AvailableUpdate is { } update)
+{
+    <MudBadge Color="Color.Primary" Dot="true" Overlap="true">
+        <AionIconButton Icon="@AionIcons.SystemUpdate" Size="Size.Small" OnClick="OpenUpdateDialog"
+                        Tooltip="@($"Update available: v{update.TargetVersion}")" />
+    </MudBadge>
+}
+
+@code {
+    [Inject] private IUpdateService UpdateService { get; set; } = default!;
+    [Inject] private StartupUpdateCheck StartupUpdateCheck { get; set; } = default!;
+    [Inject] private IDialogService DialogService { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await StartupUpdateCheck.RunAsync();
+    }
+
+    protected override Task Consume(UpdateAvailable message, CancellationToken cancellationToken)
+    {
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private async Task OpenUpdateDialog()
+    {
+        await DialogService.ShowAsync<UpdateProgressDialog>("Update Available", AionDialogs.CreateDefaultOptions());
+    }
+}

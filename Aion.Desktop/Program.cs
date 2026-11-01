@@ -93,7 +93,6 @@ namespace Aion.Desktop
             appBuilder.Services.AddPlatformDiagnostics();
 
             appBuilder.RootComponents.Add<Components.App>("#app");
-            appBuilder.RootComponents.Add<UpdateBannerHost>("#aion-update-banner");
 
             // Framework services
             appBuilder.Services.AddDesktopServices(DesktopHost.Hermes);
@@ -131,6 +130,7 @@ namespace Aion.Desktop
                 options.UpdateUrl = $"{AionDownloadConfiguration.UpdateBaseUrl}/{platform}";
                 options.Channel = channel;
             });
+            appBuilder.Services.AddTitleBarAction<UpdateButton>();
 
             // Async initialization
             appBuilder.Services.AddAsyncInitialization();

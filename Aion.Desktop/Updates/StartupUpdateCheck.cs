@@ -10,7 +10,7 @@ namespace Aion.Desktop.Updates;
 /// </summary>
 /// <remarks>
 /// The initialization pipeline only marks the point where settings are ready. The check itself is
-/// awaited by <see cref="UpdateBannerHost"/> after it renders, because the app awaits every
+/// awaited by <see cref="UpdateButton"/> after it renders, because the app awaits every
 /// initialization hook before loading connections, and Velopack's feed request can take as long as
 /// its HTTP timeout on a stalled network.
 ///

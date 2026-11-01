@@ -316,6 +316,13 @@ html {
     min-width: 200px;
 }
 
+.aion-title-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 8px;
+}
+
 /* Interactive elements must opt out of drag */
 .no-drag,
 .no-drag * {

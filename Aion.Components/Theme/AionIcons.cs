@@ -185,4 +185,6 @@ public static class AionIcons
     public static string LineChart => Round("show_chart");
 
     public static string Analyze => Round("insights");
+
+    public static string SystemUpdate => Round("system_update");
 }
