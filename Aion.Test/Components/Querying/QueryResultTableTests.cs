@@ -14,7 +14,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryResultTableTests : TestContext
+public class QueryResultTableTests : AionBunitContext
 {
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
     private readonly ResultsSettings _settings = new();
@@ -36,7 +36,7 @@ public class QueryResultTableTests : TestContext
     };
 
     private IRenderedComponent<QueryResultTable> Render(QueryResult result, RowSelectionState? selection = null, string? filter = null) =>
-        RenderComponent<QueryResultTable>(p =>
+        Render<QueryResultTable>(p =>
         {
             p.Add(x => x.Result, result)
                 .Add(x => x.QueryName, "Query1")
@@ -117,7 +117,7 @@ public class QueryResultTableTests : TestContext
         cut.Find(".result-show-all").Click();
 
         // Act
-        cut.SetParametersAndRender(p => p.Add(x => x.Result, Numbered(6)));
+        cut.Render(p => p.Add(x => x.Result, Numbered(6)));
 
         // Assert
         ShownIds(cut).Count.ShouldBe(2);
@@ -215,7 +215,7 @@ public class QueryResultTableTests : TestContext
     };
 
     private IRenderedComponent<QueryResultTable> RenderPrices(RowSelectionState? selection = null) =>
-        RenderComponent<QueryResultTable>(p =>
+        Render<QueryResultTable>(p =>
         {
             p.Add(x => x.Result, Prices())
                 .Add(x => x.QueryName, "Query1")
@@ -251,7 +251,7 @@ public class QueryResultTableTests : TestContext
     public async Task ClickingAHeader_TellsTheHostTheNewSort()
     {
         var sorts = new List<ResultSort?>();
-        var cut = RenderComponent<QueryResultTable>(p => p
+        var cut = Render<QueryResultTable>(p => p
             .Add(x => x.Result, Prices())
             .Add(x => x.QueryName, "Query1")
             .Add(x => x.SortChanged, sort => sorts.Add(sort)));
@@ -265,7 +265,7 @@ public class QueryResultTableTests : TestContext
     [Fact]
     public void SortFromTheHost_OrdersTheRows()
     {
-        var cut = RenderComponent<QueryResultTable>(p => p
+        var cut = Render<QueryResultTable>(p => p
             .Add(x => x.Result, Prices())
             .Add(x => x.QueryName, "Query1")
             .Add(x => x.Sort, new ResultSort("price", ResultSortDirection.Descending)));
@@ -277,14 +277,14 @@ public class QueryResultTableTests : TestContext
     public async Task NewResultWithoutTheSortedColumn_DropsTheSortAndTellsTheHost()
     {
         var sorts = new List<ResultSort?>();
-        var cut = RenderComponent<QueryResultTable>(p => p
+        var cut = Render<QueryResultTable>(p => p
             .Add(x => x.Result, Prices())
             .Add(x => x.QueryName, "Query1")
             .Add(x => x.SortChanged, sort => sorts.Add(sort)));
         await ClickHeaderAsync(cut, "price");
 
-        cut.SetParametersAndRender(p => p.Add(x => x.Result, Numbered(2)));
-        cut.SetParametersAndRender(p => p.Add(x => x.Result, Prices()));
+        cut.Render(p => p.Add(x => x.Result, Numbered(2)));
+        cut.Render(p => p.Add(x => x.Result, Prices()));
 
         sorts.Last().ShouldBeNull();
         ShownNames(cut).ShouldBe(["bolt", "nut", "gear", "cog"]);

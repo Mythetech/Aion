@@ -7,7 +7,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Shared;
 
-public class AionSelectTests : TestContext
+public class AionSelectTests : AionBunitContext
 {
     private readonly IRenderedComponent<MudPopoverProvider> _popovers;
 
@@ -16,7 +16,7 @@ public class AionSelectTests : TestContext
         // Aion turns popover flipping off app-wide, which is what left selects running off the window.
         Services.AddMudServices(options => options.PopoverOptions.OverflowBehavior = OverflowBehavior.FlipNever);
         JSInterop.Mode = JSRuntimeMode.Loose;
-        _popovers = RenderComponent<MudPopoverProvider>();
+        _popovers = Render<MudPopoverProvider>();
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public class AionSelectTests : TestContext
     }
 
     private IRenderedComponent<AionSelect<string>> RenderSelect(Action<ComponentParameterCollectionBuilder<AionSelect<string>>>? configure = null) =>
-        RenderComponent<AionSelect<string>>(p =>
+        Render<AionSelect<string>>(p =>
         {
             p.Add(x => x.Label, "Data Type");
             p.Add<MudSelectItem<string>>(x => x.ChildContent, item => item.Add(i => i.Value, "INTEGER"));

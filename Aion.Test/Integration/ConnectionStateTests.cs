@@ -19,7 +19,7 @@ using Shouldly;
 
 namespace Aion.Test.Integration;
 
-public abstract class ConnectionStateTestBase : TestContext, IAsyncLifetime
+public abstract class ConnectionStateTestBase : AionBunitContext
 {
     protected readonly ConnectionState ConnectionState;
     protected readonly IMessageBus MessageBus;
@@ -341,6 +341,4 @@ public abstract class ConnectionStateTestBase : TestContext, IAsyncLifetime
             });
         await Provider.ExecuteQueryAsync(dbConnectionString, createTableScript, CancellationToken.None);
     }
-    public virtual Task InitializeAsync() => Task.CompletedTask;
-    public virtual Task DisposeAsync() => Task.CompletedTask;
 }

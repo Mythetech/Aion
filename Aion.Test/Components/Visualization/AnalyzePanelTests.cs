@@ -9,7 +9,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Visualization;
 
-public class AnalyzePanelTests : TestContext
+public class AnalyzePanelTests : AionBunitContext
 {
     public AnalyzePanelTests()
     {
@@ -20,9 +20,9 @@ public class AnalyzePanelTests : TestContext
     [Fact]
     public void Renders_DefaultChart_WithoutAnAnalyzeButton()
     {
-        RenderComponent<MudPopoverProvider>();
+        Render<MudPopoverProvider>();
 
-        var cut = RenderComponent<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
+        var cut = Render<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
 
         cut.Find(".chart-title").TextContent.ShouldBe("Revenue by customer");
         cut.Find(".chart-subtitle").TextContent.ShouldBe("Sum of revenue · 4 customers · from current result");
@@ -34,8 +34,8 @@ public class AnalyzePanelTests : TestContext
     [Fact]
     public async Task ChangingGroupBy_RedrawsTheChartImmediately()
     {
-        var popovers = RenderComponent<MudPopoverProvider>();
-        var cut = RenderComponent<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
+        var popovers = Render<MudPopoverProvider>();
+        var cut = Render<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
 
         await cut.Find("[data-field=group-by] .field-pill").ClickAsync(new MouseEventArgs());
         await MenuItem(popovers, "city").ClickAsync(new MouseEventArgs());
@@ -48,8 +48,8 @@ public class AnalyzePanelTests : TestContext
     [Fact]
     public async Task ChangingFunction_RedrawsTheChartImmediately()
     {
-        var popovers = RenderComponent<MudPopoverProvider>();
-        var cut = RenderComponent<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
+        var popovers = Render<MudPopoverProvider>();
+        var cut = Render<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
 
         await cut.Find("[data-field=measure] .field-pill").ClickAsync(new MouseEventArgs());
         await MenuItem(popovers, "Count").ClickAsync(new MouseEventArgs());
@@ -61,8 +61,8 @@ public class AnalyzePanelTests : TestContext
     [Fact]
     public async Task TableView_ListsTheAggregatedValues()
     {
-        RenderComponent<MudPopoverProvider>();
-        var cut = RenderComponent<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
+        Render<MudPopoverProvider>();
+        var cut = Render<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
 
         await cut.FindAll(".chart-type-toggle .mud-toggle-item")[3].ClickAsync(new MouseEventArgs());
 
@@ -74,8 +74,8 @@ public class AnalyzePanelTests : TestContext
     [Fact]
     public async Task NewResultWithDifferentColumns_PicksNewDefaults()
     {
-        RenderComponent<MudPopoverProvider>();
-        var cut = RenderComponent<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
+        Render<MudPopoverProvider>();
+        var cut = Render<AnalyzePanel>(p => p.Add(x => x.Result, CustomerRevenue()));
 
         var products = new QueryResult
         {
@@ -92,7 +92,7 @@ public class AnalyzePanelTests : TestContext
         cut.Find(".chart-title").TextContent.ShouldBe("Price by name");
     }
 
-    private static AngleSharp.Dom.IElement MenuItem(IRenderedFragment popovers, string text)
+    private static AngleSharp.Dom.IElement MenuItem(IRenderedComponent<IComponent> popovers, string text)
         => popovers.FindAll(".mud-menu-item").Single(i => i.QuerySelector(".menu-option-text")?.TextContent == text);
 
     private static QueryResult CustomerRevenue() => new()

@@ -14,7 +14,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryResultTableForeignKeyTests : TestContext
+public class QueryResultTableForeignKeyTests : AionBunitContext
 {
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
     private readonly Guid _connectionId = Guid.NewGuid();
@@ -49,7 +49,7 @@ public class QueryResultTableForeignKeyTests : TestContext
     ];
 
     private IRenderedComponent<QueryResultTable> RenderEditing() =>
-        RenderComponent<QueryResultTable>(p => p
+        Render<QueryResultTable>(p => p
             .Add(x => x.Result, new QueryResult
             {
                 Columns = ["id", "customer_id", "product_id"],
@@ -95,7 +95,7 @@ public class QueryResultTableForeignKeyTests : TestContext
 
     // Rows opened from one known table, such as its first 1000 rows, carry the table's columns without edit mode.
     private IRenderedComponent<QueryResultTable> RenderReadOnly() =>
-        RenderComponent<QueryResultTable>(p => p
+        Render<QueryResultTable>(p => p
             .Add(x => x.Result, new QueryResult
             {
                 Columns = ["id", "customer_id", "product_id"],
@@ -141,7 +141,7 @@ public class QueryResultTableForeignKeyTests : TestContext
     [Fact]
     public void RowsFromAnUnknownTable_HaveNoForeignKeyLinks()
     {
-        var cut = RenderComponent<QueryResultTable>(p => p
+        var cut = Render<QueryResultTable>(p => p
             .Add(x => x.Result, new QueryResult
             {
                 Columns = ["customer_id"],

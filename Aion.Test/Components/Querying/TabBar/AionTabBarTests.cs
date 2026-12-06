@@ -9,7 +9,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Querying.TabBar;
 
-public class AionTabBarTests : TestContext
+public class AionTabBarTests : AionBunitContext
 {
     private readonly QueryState _state;
     private readonly IMessageBus _bus;
@@ -35,7 +35,7 @@ public class AionTabBarTests : TestContext
         _state.AddQuery("Query 2");
         _state.AddQuery("Query 3");
 
-        var cut = RenderComponent<AionTabBar>();
+        var cut = Render<AionTabBar>();
 
         var tabNames = cut.FindAll(".tab-name");
         tabNames.Count.ShouldBe(3);
@@ -47,7 +47,7 @@ public class AionTabBarTests : TestContext
         var q2 = _state.AddQuery("Query 2");
         _state.SetActive(q2);
 
-        var cut = RenderComponent<AionTabBar>();
+        var cut = Render<AionTabBar>();
 
         var activeTabs = cut.FindAll(".aion-tab-item.active");
         activeTabs.Count.ShouldBe(1);
@@ -59,7 +59,7 @@ public class AionTabBarTests : TestContext
         _state.AddQuery("Second");
         _state.AddQuery("Third");
 
-        var cut = RenderComponent<AionTabBar>();
+        var cut = Render<AionTabBar>();
 
         var tabNames = cut.FindAll(".tab-name");
         tabNames[0].TextContent.ShouldBe("Query1");

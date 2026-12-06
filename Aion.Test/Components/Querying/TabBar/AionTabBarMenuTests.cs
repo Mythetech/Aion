@@ -11,7 +11,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Querying.TabBar;
 
-public class AionTabBarMenuTests : TestContext
+public class AionTabBarMenuTests : AionBunitContext
 {
     private readonly QueryState _state;
     private readonly IRenderedComponent<MudPopoverProvider> _popovers;
@@ -26,8 +26,8 @@ public class AionTabBarMenuTests : TestContext
         Services.AddMudServices();
         JSInterop.Mode = JSRuntimeMode.Loose;
 
-        _popovers = RenderComponent<MudPopoverProvider>();
-        _dialogs = RenderComponent<MudDialogProvider>();
+        _popovers = Render<MudPopoverProvider>();
+        _dialogs = Render<MudDialogProvider>();
     }
 
     private QueryModel Tab(string name, string sql)
@@ -62,7 +62,7 @@ public class AionTabBarMenuTests : TestContext
     private IEnumerable<string> TabNames => _state.Queries.Select(q => q.Name);
 
     private IRenderedComponent<AionTabBar> RenderTabBar() =>
-        RenderComponent<AionTabBar>(p => p.Add(x => x.OnTabActivated, query => _activated.Add(query)));
+        Render<AionTabBar>(p => p.Add(x => x.OnTabActivated, query => _activated.Add(query)));
 
     [Fact]
     public async Task Clone_ShowsTheCloneInTheEditor()
@@ -101,7 +101,7 @@ public class AionTabBarMenuTests : TestContext
     {
         // Arrange
         Tab("Report", "SELECT 1");
-        var cut = RenderComponent<AionTabBar>();
+        var cut = Render<AionTabBar>();
 
         // Act
         await CloseButtonOf(cut, "Query1");
@@ -116,7 +116,7 @@ public class AionTabBarMenuTests : TestContext
     {
         // Arrange
         Tab("Report", "SELECT 1");
-        var cut = RenderComponent<AionTabBar>();
+        var cut = Render<AionTabBar>();
 
         // Act
         var close = CloseButtonOf(cut, "Report");
@@ -133,7 +133,7 @@ public class AionTabBarMenuTests : TestContext
     {
         // Arrange
         Tab("Report", "SELECT 1");
-        var cut = RenderComponent<AionTabBar>();
+        var cut = Render<AionTabBar>();
 
         // Act
         var close = CloseButtonOf(cut, "Report");
@@ -151,7 +151,7 @@ public class AionTabBarMenuTests : TestContext
         // Arrange
         Tab("Report", "SELECT 1");
         Tab("Totals", "SELECT 2");
-        var cut = RenderComponent<AionTabBar>();
+        var cut = Render<AionTabBar>();
 
         // Act
         var closeAll = await ChooseFromTabMenuAsync(cut, "Report", "Close All");
@@ -173,7 +173,7 @@ public class AionTabBarMenuTests : TestContext
         // Arrange
         Tab("Report", "SELECT 1");
         Tab("Totals", "SELECT 2");
-        var cut = RenderComponent<AionTabBar>();
+        var cut = Render<AionTabBar>();
 
         // Act
         var closeOthers = await ChooseFromTabMenuAsync(cut, "Report", "Close Others");

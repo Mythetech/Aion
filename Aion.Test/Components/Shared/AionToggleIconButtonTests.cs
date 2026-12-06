@@ -7,7 +7,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Shared;
 
-public class AionToggleIconButtonTests : TestContext
+public class AionToggleIconButtonTests : AionBunitContext
 {
     public AionToggleIconButtonTests()
     {
@@ -16,7 +16,7 @@ public class AionToggleIconButtonTests : TestContext
     }
 
     private IRenderedComponent<AionToggleIconButton> Render(bool pressed, Action<ComponentParameterCollectionBuilder<AionToggleIconButton>>? configure = null) =>
-        RenderComponent<AionToggleIconButton>(p =>
+        Render<AionToggleIconButton>(p =>
         {
             p.Add(x => x.Icon, "lock_open");
             p.Add(x => x.PressedIcon, "lock");

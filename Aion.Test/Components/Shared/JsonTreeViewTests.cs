@@ -1,12 +1,13 @@
 using System.Text.RegularExpressions;
 using Aion.Components.Shared.JsonTreeView;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using MudBlazor.Services;
 using Shouldly;
 
 namespace Aion.Test.Components.Shared;
 
-public class JsonTreeViewTests : TestContext
+public class JsonTreeViewTests : AionBunitContext
 {
     public JsonTreeViewTests()
     {
@@ -15,10 +16,10 @@ public class JsonTreeViewTests : TestContext
     }
 
     private IRenderedComponent<JsonTreeView> Render(string json) =>
-        RenderComponent<JsonTreeView>(p => p.Add(x => x.Json, json));
+        Render<JsonTreeView>(p => p.Add(x => x.Json, json));
 
     // Each row's key and value text, leaving out the icon, whose text is a Material Symbols ligature.
-    private static List<string> Rows(IRenderedFragment cut) =>
+    private static List<string> Rows(IRenderedComponent<IComponent> cut) =>
         cut.FindAll(".mud-treeview-item-content")
             .Select(row => string.Join(" ", row.QuerySelectorAll(".mud-typography, .mud-chip")
                 .Select(part => Regex.Replace(part.TextContent, @"\s+", " ").Trim())))

@@ -9,7 +9,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Shared;
 
-public class AionMenuTests : TestContext
+public class AionMenuTests : AionBunitContext
 {
     private readonly IRenderedComponent<MudPopoverProvider> _popovers;
 
@@ -18,7 +18,7 @@ public class AionMenuTests : TestContext
         // Aion turns popover flipping off app-wide, which left menus near the bottom of the window running off it.
         Services.AddMudServices(options => options.PopoverOptions.OverflowBehavior = OverflowBehavior.FlipNever);
         JSInterop.Mode = JSRuntimeMode.Loose;
-        _popovers = RenderComponent<MudPopoverProvider>();
+        _popovers = Render<MudPopoverProvider>();
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public class AionMenuTests : TestContext
     private IElement Popover() => _popovers.Find(".mud-popover");
 
     private IRenderedComponent<AionMenu> RenderMenu(Action<ComponentParameterCollectionBuilder<AionMenu>>? configure = null) =>
-        RenderComponent<AionMenu>(p =>
+        Render<AionMenu>(p =>
         {
             p.Add(x => x.Label, "Actions");
             p.Add<MudMenuItem>(x => x.ChildContent, item => item.AddChildContent("Refresh"));

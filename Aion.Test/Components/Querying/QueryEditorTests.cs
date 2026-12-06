@@ -18,7 +18,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryEditorTests : TestContext
+public class QueryEditorTests : AionBunitContext
 {
     private QueryState _state;
     private ConnectionState _connections;
@@ -62,7 +62,7 @@ public class QueryEditorTests : TestContext
     public void Can_Render_QueryEditor()
     {
         // Arrange & Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.ShouldNotBeNull();
@@ -75,7 +75,7 @@ public class QueryEditorTests : TestContext
         _state.SetActive(null!);
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.ShouldNotBeNull();
@@ -91,7 +91,7 @@ public class QueryEditorTests : TestContext
         query.SetResult(new Aion.Contracts.Queries.QueryResult { Error = "no such column: categry_id" });
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.FindAll(".mud-alert").ShouldBeEmpty();
@@ -109,7 +109,7 @@ public class QueryEditorTests : TestContext
         _state.SetActive(query);
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         var run = cut.FindComponent<RunQueryButton>().Instance;
@@ -124,7 +124,7 @@ public class QueryEditorTests : TestContext
         _state.SetActive(_state.Queries[0]);
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.FindComponent<RunQueryButton>().Instance.DisabledReason.ShouldBe("Choose a connection");
@@ -141,7 +141,7 @@ public class QueryEditorTests : TestContext
         Services.AddSingleton(guard);
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         var editor = cut.FindComponent<BlazorMonaco.Editor.StandaloneCodeEditor>().Instance;
         var options = editor.ConstructionOptions(editor);
 
@@ -160,7 +160,7 @@ public class QueryEditorTests : TestContext
         Services.AddSingleton(guard);
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         var editor = cut.FindComponent<BlazorMonaco.Editor.StandaloneCodeEditor>().Instance;
         var options = editor.ConstructionOptions(editor);
 

@@ -17,7 +17,7 @@ using Shouldly;
 
 namespace Aion.Test.Web.Onboarding;
 
-public class OnboardingDialogTests : TestContext
+public class OnboardingDialogTests : AionBunitContext
 {
     private readonly InBrowserEngines _engines = new();
     private readonly ConnectionState _connectionState;
@@ -39,7 +39,7 @@ public class OnboardingDialogTests : TestContext
 
     private async Task<(IRenderedComponent<MudDialogProvider> Dialogs, IDialogReference Dialog)> ShowAsync(bool showScratchOption = true)
     {
-        var dialogs = RenderComponent<MudDialogProvider>();
+        var dialogs = Render<MudDialogProvider>();
         var dialogService = Services.GetRequiredService<IDialogService>();
         var parameters = new DialogParameters<OnboardingDialog> { { x => x.ShowScratchOption, showScratchOption } };
 

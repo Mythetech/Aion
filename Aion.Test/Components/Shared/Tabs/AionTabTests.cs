@@ -4,7 +4,7 @@ using MudBlazor.Services;
 
 namespace Aion.Test.Components.Shared.Tabs;
 
-public class SimpleTabTests : TestContext
+public class SimpleTabTests : AionBunitContext
 {
     public SimpleTabTests()
     {
@@ -19,7 +19,7 @@ public class SimpleTabTests : TestContext
     public void Can_Render_Tabs()
     {
         // Act
-        var cut = RenderComponent<TestTabComponent>();
+        var cut = Render<TestTabComponent>();
         
         // Assert
         var tabs = cut.FindAll(".mud-link");

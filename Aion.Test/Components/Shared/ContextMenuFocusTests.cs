@@ -6,7 +6,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Shared;
 
-public class ContextMenuFocusTests : TestContext
+public class ContextMenuFocusTests : AionBunitContext
 {
     public ContextMenuFocusTests()
     {
@@ -14,7 +14,7 @@ public class ContextMenuFocusTests : TestContext
     }
 
     private IRenderedComponent<ContextMenuFocus> Render(Action? onEscape = null) =>
-        RenderComponent<ContextMenuFocus>(p => p
+        Render<ContextMenuFocus>(p => p
             .AddChildContent("<div class=\"item\">Copy row</div>")
             .Add(x => x.OnEscape, () => onEscape?.Invoke()));
 

@@ -17,7 +17,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryResultTableEditingTests : TestContext
+public class QueryResultTableEditingTests : AionBunitContext
 {
     private static readonly string[] ColumnNames = ["id", "name", "note", "price", "stock"];
 
@@ -57,7 +57,7 @@ public class QueryResultTableEditingTests : TestContext
     private EditState Edits => _metadata.EditState;
 
     private IRenderedComponent<QueryResultTable> Render(RowSelectionState? selection = null) =>
-        RenderComponent<QueryResultTable>(p =>
+        Render<QueryResultTable>(p =>
         {
             p.Add(x => x.Result, _result)
                 .Add(x => x.QueryName, "Edit - products")

@@ -6,7 +6,7 @@ using Shouldly;
 
 namespace Aion.Test.Unit.History;
 
-public class IndexedDbQueryHistoryStoreTests : TestContext
+public class IndexedDbQueryHistoryStoreTests : AionBunitContext
 {
     private readonly BunitJSModuleInterop _module;
     private readonly IndexedDbQueryHistoryStore _store;

@@ -42,8 +42,9 @@ public class PostgresConnectionStateTests : ConnectionStateTestBase
         connection.Databases.ShouldContain(d => d.Name == "postgres");
     }
 
-    public override async Task DisposeAsync()
+    protected override async ValueTask DisposeAsyncCore()
     {
         await _container.DisposeAsync();
+        await base.DisposeAsyncCore();
     }
 }

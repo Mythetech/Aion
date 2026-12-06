@@ -26,7 +26,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryEditorRunMenuTests : TestContext
+public class QueryEditorRunMenuTests : AionBunitContext
 {
     private const string Full = "SELECT 1;\nSELECT name FROM products";
     private const string Selected = "SELECT name FROM products";
@@ -93,7 +93,7 @@ public class QueryEditorRunMenuTests : TestContext
         _query.Query = Full;
         _state.SetActive(_query);
 
-        _popovers = RenderComponent<MudPopoverProvider>();
+        _popovers = Render<MudPopoverProvider>();
     }
 
     private void EditorSelectionIs(Selection selection) =>
@@ -101,7 +101,7 @@ public class QueryEditorRunMenuTests : TestContext
 
     private IRenderedComponent<QueryEditor> RenderEditor()
     {
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         cut.WaitForAssertion(() => JSInterop.Invocations["blazorMonaco.editor.addAction"].ShouldNotBeEmpty());
         return cut;
     }
@@ -122,7 +122,7 @@ public class QueryEditorRunMenuTests : TestContext
     public void Toolbar_PutsTheConnectionFirstAndRunLast()
     {
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         var controls = cut.Find(".editor-toolbar").Children;
@@ -135,7 +135,7 @@ public class QueryEditorRunMenuTests : TestContext
     public void RunOptions_OpenFromTheRightEdge()
     {
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         var menu = cut.FindComponent<RunQueryButton>().FindComponent<AionMenu>().Instance;
@@ -147,7 +147,7 @@ public class QueryEditorRunMenuTests : TestContext
     public void Run_ShowsItsShortcut()
     {
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.Find(".run-query-button kbd").TextContent.ShouldBe("Ctrl+Enter");
@@ -160,7 +160,7 @@ public class QueryEditorRunMenuTests : TestContext
         _keys = AionKeyBindings.ForBrowser(isMac: true);
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.Find(".run-query-button kbd").TextContent.ShouldBe("⌘↵");
@@ -238,7 +238,7 @@ public class QueryEditorRunMenuTests : TestContext
     {
         // Arrange
         _factory.GetProvider(DatabaseType.PostgreSQL).Returns(Substitute.For<IDatabaseProvider, IEstimatedQueryPlanProvider>());
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await OpenRunOptionsAsync(cut);
@@ -254,7 +254,7 @@ public class QueryEditorRunMenuTests : TestContext
         // Arrange
         _query.UseTransaction = true;
         _query.Transaction = new TransactionInfo();
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await OpenRunOptionsAsync(cut);
@@ -272,7 +272,7 @@ public class QueryEditorRunMenuTests : TestContext
         _query.DatabaseName = null;
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.Find(".run-options button").HasAttribute("disabled").ShouldBeTrue();
@@ -285,7 +285,7 @@ public class QueryEditorRunMenuTests : TestContext
         _query.IsExecuting = true;
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.Find(".cancel-query-button").TextContent.ShouldContain("Cancel");

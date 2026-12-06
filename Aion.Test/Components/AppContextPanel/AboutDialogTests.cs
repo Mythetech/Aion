@@ -10,7 +10,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.AppContextPanel;
 
-public class AboutDialogTests : TestContext
+public class AboutDialogTests : AionBunitContext
 {
     public AboutDialogTests()
     {
@@ -21,7 +21,7 @@ public class AboutDialogTests : TestContext
 
     private async Task<IRenderedComponent<MudDialogProvider>> ShowAsync<TDialog>() where TDialog : Microsoft.AspNetCore.Components.ComponentBase
     {
-        var provider = RenderComponent<MudDialogProvider>();
+        var provider = Render<MudDialogProvider>();
         var dialogs = Services.GetRequiredService<IDialogService>();
         await provider.InvokeAsync(() => dialogs.ShowAsync<TDialog>("About"));
         return provider;

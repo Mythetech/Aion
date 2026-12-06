@@ -9,7 +9,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Shared;
 
-public class JsonViewerTests : TestContext
+public class JsonViewerTests : AionBunitContext
 {
     private const string Json = "{\"id\":1,\"tags\":[\"a\"]}";
 
@@ -26,7 +26,7 @@ public class JsonViewerTests : TestContext
     public void TreeAndRawViews_CopyTheJsonAsItCame(string viewMode)
     {
         // Arrange & Act
-        var cut = RenderComponent<JsonViewer>(p => p
+        var cut = Render<JsonViewer>(p => p
             .Add(x => x.Json, Json)
             .Add(x => x.ViewMode, viewMode));
 
@@ -38,7 +38,7 @@ public class JsonViewerTests : TestContext
     public void FormattedView_CopiesTheIndentedJsonItShows()
     {
         // Arrange & Act
-        var cut = RenderComponent<JsonViewer>(p => p
+        var cut = Render<JsonViewer>(p => p
             .Add(x => x.Json, Json)
             .Add(x => x.ViewMode, "formatted"));
 
@@ -51,7 +51,7 @@ public class JsonViewerTests : TestContext
     public void Body_WrapsTheViewSoItScrollsUnderTheToolbar()
     {
         // Arrange & Act
-        var cut = RenderComponent<JsonViewer>(p => p
+        var cut = Render<JsonViewer>(p => p
             .Add(x => x.Json, Json)
             .Add(x => x.ViewMode, "raw"));
 

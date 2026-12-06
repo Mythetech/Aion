@@ -19,7 +19,7 @@ using Shouldly;
 
 namespace Aion.Test.Web.Databases;
 
-public class BrowserDatabaseCommandProviderTests : TestContext
+public class BrowserDatabaseCommandProviderTests : AionBunitContext
 {
     private readonly InBrowserEngines _engines = new();
     private readonly IMessageBus _bus;
@@ -63,9 +63,9 @@ public class BrowserDatabaseCommandProviderTests : TestContext
 
     private IRenderedComponent<MudDialogProvider> RenderHost()
     {
-        _popovers = RenderComponent<MudPopoverProvider>();
-        var dialogs = RenderComponent<MudDialogProvider>();
-        RenderComponent<BrowserDatabaseCommandProvider>();
+        _popovers = Render<MudPopoverProvider>();
+        var dialogs = Render<MudDialogProvider>();
+        Render<BrowserDatabaseCommandProvider>();
         return dialogs;
     }
 

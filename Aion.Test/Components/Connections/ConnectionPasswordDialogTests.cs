@@ -16,7 +16,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Connections;
 
-public class ConnectionPasswordDialogTests : TestContext
+public class ConnectionPasswordDialogTests : AionBunitContext
 {
     private readonly IConnectionService _connectionService = Substitute.For<IConnectionService>();
     private readonly ConnectionSecretStoreFake _secrets = new() { ActiveStoreName = "macOS Keychain" };
@@ -47,7 +47,7 @@ public class ConnectionPasswordDialogTests : TestContext
 
     private async Task<IRenderedComponent<MudDialogProvider>> ShowDialogAsync()
     {
-        var provider = RenderComponent<MudDialogProvider>();
+        var provider = Render<MudDialogProvider>();
         var dialogService = Services.GetRequiredService<IDialogService>();
         var parameters = new DialogParameters { { nameof(ConnectionPasswordDialog.ConnectionId), _connection.Id } };
 
@@ -56,10 +56,10 @@ public class ConnectionPasswordDialogTests : TestContext
         return provider;
     }
 
-    private static async Task TypePasswordAsync(IRenderedFragment cut, string password) =>
+    private static async Task TypePasswordAsync(IRenderedComponent<IComponent> cut, string password) =>
         await cut.Find("input[type=password]").ChangeAsync(new ChangeEventArgs { Value = password });
 
-    private static AngleSharp.Dom.IElement RadioLabel(IRenderedFragment cut, string text) =>
+    private static AngleSharp.Dom.IElement RadioLabel(IRenderedComponent<IComponent> cut, string text) =>
         cut.FindAll("label.mud-radio").Single(l => l.TextContent.Contains(text));
 
     private void ServerAccepts() =>

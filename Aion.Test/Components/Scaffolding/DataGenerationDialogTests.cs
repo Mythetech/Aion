@@ -12,7 +12,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Scaffolding;
 
-public class DataGenerationDialogTests : TestContext
+public class DataGenerationDialogTests : AionBunitContext
 {
     private readonly IDatabaseProvider _provider = Substitute.For<IDatabaseProvider, ISqlDialectProvider>();
     private readonly TransactionInfo _transaction = new();
@@ -21,7 +21,7 @@ public class DataGenerationDialogTests : TestContext
     {
         Services.AddMudServices();
         JSInterop.Mode = JSRuntimeMode.Loose;
-        RenderComponent<MudPopoverProvider>();
+        Render<MudPopoverProvider>();
 
         _provider.DatabaseType.Returns(DatabaseType.SQLServer);
         ((ISqlDialectProvider)_provider).Dialect.Returns(SqlServerDialect.Instance);
@@ -32,7 +32,7 @@ public class DataGenerationDialogTests : TestContext
 
     private async Task<IRenderedComponent<MudDialogProvider>> ShowAsync(IDatabaseProvider provider, params ColumnInfo[] columns)
     {
-        var host = RenderComponent<MudDialogProvider>();
+        var host = Render<MudDialogProvider>();
         var dialogs = Services.GetRequiredService<IDialogService>();
         var parameters = new DialogParameters<DataGenerationDialog>
         {

@@ -15,7 +15,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryResultTableEditMenuTests : TestContext
+public class QueryResultTableEditMenuTests : AionBunitContext
 {
     private static readonly string[] ColumnNames = ["id", "name", "note"];
 
@@ -53,11 +53,11 @@ public class QueryResultTableEditMenuTests : TestContext
         Services.AddSingleton(new ResultsSettings());
         Services.AddSingleton(AionKeyBindings.ForBrowser(isMac: false));
 
-        _popovers = RenderComponent<MudPopoverProvider>();
+        _popovers = Render<MudPopoverProvider>();
     }
 
     private IRenderedComponent<QueryResultTable> Render() =>
-        RenderComponent<QueryResultTable>(p => p
+        Render<QueryResultTable>(p => p
             .Add(x => x.Result, _result)
             .Add(x => x.QueryName, "Edit - products")
             .Add(x => x.EditMetadata, _metadata)

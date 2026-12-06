@@ -17,7 +17,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.History;
 
-public class HistoryPanelTests : TestContext
+public class HistoryPanelTests : AionBunitContext
 {
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
     private readonly HistoryState _history = new(new InMemoryQueryHistoryStore(), NullLogger<HistoryState>.Instance);
@@ -43,7 +43,7 @@ public class HistoryPanelTests : TestContext
         var tab = _queries.AddQuery("Query1");
         tab.ConnectionId = reporting;
         _queries.SetActive(tab);
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         await cut.Find(OnlyThisConnection).ClickAsync(new MouseEventArgs());
 
@@ -56,7 +56,7 @@ public class HistoryPanelTests : TestContext
         await _history.AddAsync(HistoryEntries.Success("SELECT 1", DateTimeOffset.Now) with { ConnectionId = Guid.NewGuid() });
         _queries.SetActive(_queries.AddQuery("Query1"));
 
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         cut.Find(OnlyThisConnection).HasAttribute("disabled").ShouldBeTrue();
     }
@@ -68,7 +68,7 @@ public class HistoryPanelTests : TestContext
         await _history.AddAsync(HistoryEntries.Failed("SELECT name FROM products WHERE category_id = 2", "no such column: category_id", now.AddMinutes(-1)));
         await _history.AddAsync(HistoryEntries.Success("SELECT * FROM customers", now, rows: 10));
 
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         var success = cut.Find("li.history-entry[data-status=Success]");
         success.QuerySelector(".history-sql")!.TextContent.ShouldBe("SELECT * FROM customers");
@@ -87,7 +87,7 @@ public class HistoryPanelTests : TestContext
     {
         await _history.AddAsync(HistoryEntries.Success("UPDATE products SET price = 1 WHERE id = 1", DateTimeOffset.Now, rows: 0) with { RowsAffected = 1 });
 
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         var meta = cut.Find("li.history-entry .history-meta").TextContent;
         meta.ShouldContain("1 row affected");
@@ -101,7 +101,7 @@ public class HistoryPanelTests : TestContext
         await _history.AddAsync(HistoryEntries.Success("SELECT yesterday", now.AddDays(-1)));
         await _history.AddAsync(HistoryEntries.Success("SELECT today", now));
 
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         cut.FindAll(".history-group-label").Select(e => e.TextContent).ShouldBe(["Today", "Yesterday"]);
     }
@@ -112,7 +112,7 @@ public class HistoryPanelTests : TestContext
         var now = DateTimeOffset.Now;
         await _history.AddAsync(HistoryEntries.Success("SELECT * FROM customers", now.AddMinutes(-1)));
         await _history.AddAsync(HistoryEntries.Success("SELECT * FROM products", now));
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         await cut.Find(".history-search input").InputAsync(new ChangeEventArgs { Value = "CUSTOMERS" });
 
@@ -123,7 +123,7 @@ public class HistoryPanelTests : TestContext
     public async Task Search_WithNoMatches_SaysSo()
     {
         await _history.AddAsync(HistoryEntries.Success("SELECT 1", DateTimeOffset.Now));
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         await cut.Find(".history-search input").InputAsync(new ChangeEventArgs { Value = "orders" });
 
@@ -134,7 +134,7 @@ public class HistoryPanelTests : TestContext
     [Fact]
     public void Empty_ShowsEmptyStateAndDisablesClear()
     {
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         cut.Find(".history-empty").TextContent.ShouldContain("No history yet");
         ClearButton(cut).HasAttribute("disabled").ShouldBeTrue();
@@ -143,7 +143,7 @@ public class HistoryPanelTests : TestContext
     [Fact]
     public async Task NewRuns_AppearWithoutReopeningThePanel()
     {
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         await cut.InvokeAsync(() => _history.AddAsync(HistoryEntries.Success("SELECT 42", DateTimeOffset.Now)));
 
@@ -155,7 +155,7 @@ public class HistoryPanelTests : TestContext
     {
         var entry = HistoryEntries.Success("SELECT 1", DateTimeOffset.Now);
         await _history.AddAsync(entry);
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         await EntryButton(cut, "Open").ClickAsync(new MouseEventArgs());
 
@@ -167,7 +167,7 @@ public class HistoryPanelTests : TestContext
     {
         var entry = HistoryEntries.Success("SELECT 1", DateTimeOffset.Now);
         await _history.AddAsync(entry);
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         await EntryButton(cut, "Run again").ClickAsync(new MouseEventArgs());
 
@@ -178,7 +178,7 @@ public class HistoryPanelTests : TestContext
     public async Task Copy_CopiesTheEntrysSql()
     {
         await _history.AddAsync(HistoryEntries.Success("SELECT 1", DateTimeOffset.Now));
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         var copy = cut.FindComponent<MtCopyButton>().Instance;
 
@@ -191,7 +191,7 @@ public class HistoryPanelTests : TestContext
     {
         var entry = HistoryEntries.Success("SELECT 1", DateTimeOffset.Now);
         await _history.AddAsync(entry);
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         await cut.Find("li.history-entry").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
@@ -202,7 +202,7 @@ public class HistoryPanelTests : TestContext
     public async Task Clear_AsksForConfirmationThroughTheBus()
     {
         await _history.AddAsync(HistoryEntries.Success("SELECT 1", DateTimeOffset.Now));
-        var cut = RenderComponent<HistoryPanel>();
+        var cut = Render<HistoryPanel>();
 
         await ClearButton(cut).ClickAsync(new MouseEventArgs());
 
@@ -211,9 +211,9 @@ public class HistoryPanelTests : TestContext
     }
 
     // Button text also contains the icon's ligature, which is aria-hidden, so match on the label's end.
-    private static IElement EntryButton(IRenderedFragment cut, string text) =>
+    private static IElement EntryButton(IRenderedComponent<IComponent> cut, string text) =>
         cut.FindAll("li.history-entry button").First(b => b.TextContent.Trim().EndsWith(text, StringComparison.Ordinal));
 
-    private static IElement ClearButton(IRenderedFragment cut) =>
+    private static IElement ClearButton(IRenderedComponent<IComponent> cut) =>
         cut.FindAll(".history-toolbar button").First(b => b.TextContent.Trim() == "Clear");
 }
