@@ -16,7 +16,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Connections;
 
-public class ConnectionDialogTests : TestContext
+public class ConnectionDialogTests : AionBunitContext
 {
     private readonly IConnectionService _connectionService;
     private readonly ConnectionState _connectionState;
@@ -57,7 +57,7 @@ public class ConnectionDialogTests : TestContext
 
     private async Task<IRenderedComponent<MudDialogProvider>> ShowDialogAsync(ConnectionDialogModel model)
     {
-        var provider = RenderComponent<MudDialogProvider>();
+        var provider = Render<MudDialogProvider>();
         var dialogService = Services.GetRequiredService<IDialogService>();
         var parameters = new DialogParameters { { nameof(ConnectionDialog.InitialValues), model } };
 
@@ -219,10 +219,10 @@ public class ConnectionDialogTests : TestContext
         model.UseWindowsAuth.ShouldBeTrue();
     }
 
-    private static AngleSharp.Dom.IElement RadioLabel(IRenderedFragment cut, string text) =>
+    private static AngleSharp.Dom.IElement RadioLabel(IRenderedComponent<IComponent> cut, string text) =>
         cut.FindAll("label.mud-radio").Single(l => l.TextContent.Contains(text));
 
-    private static bool IsChecked(IRenderedFragment cut, string text) =>
+    private static bool IsChecked(IRenderedComponent<IComponent> cut, string text) =>
         RadioLabel(cut, text).QuerySelector("input")!.HasAttribute("checked");
 
     [Fact]

@@ -20,7 +20,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Connections;
 
-public class ConnectionPanelTests : TestContext
+public class ConnectionPanelTests : AionBunitContext
 {
     private const string Database = "sample_store";
     private static readonly TableInfo Products = new("", "products");
@@ -85,7 +85,7 @@ public class ConnectionPanelTests : TestContext
     }
 
     private IRenderedComponent<ConnectionPanel> Render(ConnectionModel connection) =>
-        RenderComponent<ConnectionPanel>(p => p.Add(x => x.Connection, connection));
+        Render<ConnectionPanel>(p => p.Add(x => x.Connection, connection));
 
     private static IRenderedComponent<MudTreeViewItem<string>> ColumnItem(IRenderedComponent<ConnectionPanel> cut, string column) =>
         cut.FindComponents<MudTreeViewItem<string>>()
@@ -745,7 +745,7 @@ public class ConnectionPanelTests : TestContext
     [Fact]
     public async Task ViewMenu_SelectsTheFirstRowsOfTheView()
     {
-        var popovers = RenderComponent<MudPopoverProvider>();
+        var popovers = Render<MudPopoverProvider>();
         var connection = ConnectionWithViews(ActiveCustomers);
         var cut = Render(connection);
 

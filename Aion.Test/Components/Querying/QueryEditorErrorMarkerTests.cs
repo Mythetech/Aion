@@ -21,7 +21,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryEditorErrorMarkerTests : TestContext
+public class QueryEditorErrorMarkerTests : AionBunitContext
 {
     private const string Sql = "SELECT name\nFROM products\nWHERE categry_id = 2";
     private const string UnknownColumn = "Worker error: SQLITE_ERROR: sqlite3 result code 1: no such column: categry_id";
@@ -97,7 +97,7 @@ public class QueryEditorErrorMarkerTests : TestContext
         // Arrange
         EditorHolds(Sql);
         ProviderFails(UnknownColumn);
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await cut.InvokeAsync(() => _bus.PublishAsync(new RunQuery()));
@@ -120,7 +120,7 @@ public class QueryEditorErrorMarkerTests : TestContext
         EditorHolds(full, new Selection { StartLineNumber = 2, StartColumn = 5, EndLineNumber = 2, EndColumn = 36 });
         JSInterop.Setup<string>("blazorMonaco.editor.model.getValueInRange", _ => true).SetResult(selected);
         ProviderFails(UnknownColumn);
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await cut.InvokeAsync(() => _bus.PublishAsync(new RunQuery()));
@@ -140,7 +140,7 @@ public class QueryEditorErrorMarkerTests : TestContext
         // Arrange
         EditorHolds(Sql);
         ProviderFails(UnknownColumn);
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         await cut.InvokeAsync(() => _bus.PublishAsync(new RunQuery()));
         _provider.ExecuteQueryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => new QueryResult());
@@ -156,7 +156,7 @@ public class QueryEditorErrorMarkerTests : TestContext
     public async Task GoToQueryPosition_MovesTheCursorThereAndFocusesTheEditor()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await cut.InvokeAsync(() => _bus.PublishAsync(new GoToQueryPosition(_query.Id, 3, 7)));
@@ -173,7 +173,7 @@ public class QueryEditorErrorMarkerTests : TestContext
     public async Task GoToQueryPosition_ForAnotherTab_DoesNothing()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await cut.InvokeAsync(() => _bus.PublishAsync(new GoToQueryPosition(Guid.NewGuid(), 3, 7)));

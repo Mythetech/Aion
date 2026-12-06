@@ -5,7 +5,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Shared;
 
-public class KeyValueListItemTests : TestContext
+public class KeyValueListItemTests : AionBunitContext
 {
     public KeyValueListItemTests()
     {
@@ -16,7 +16,7 @@ public class KeyValueListItemTests : TestContext
     [Fact]
     public void Value_TruncatesOnOneLineWithTheFullTextOnHover()
     {
-        var cut = RenderComponent<KeyValueListItem>(p => p
+        var cut = Render<KeyValueListItem>(p => p
             .Add(x => x.Key, "Executed At")
             .Add(x => x.Value, "26/09/2026 14:05"));
 

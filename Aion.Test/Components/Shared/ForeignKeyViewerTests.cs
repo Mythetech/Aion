@@ -14,7 +14,7 @@ using ContextPanel = Aion.Components.RequestContextPanel.RequestContextPanel;
 
 namespace Aion.Test.Components.Shared;
 
-public class ForeignKeyViewerTests : TestContext
+public class ForeignKeyViewerTests : AionBunitContext
 {
     private readonly IForeignKeyService _foreignKeys = Substitute.For<IForeignKeyService>();
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
@@ -43,7 +43,7 @@ public class ForeignKeyViewerTests : TestContext
         cut.FindComponents<JsonViewer>().SingleOrDefault()?.Instance.Json ?? "";
 
     private IRenderedComponent<ForeignKeyViewer> RenderViewer(ForeignKeyDetail detail) =>
-        RenderComponent<ForeignKeyViewer>(p => p.Add(x => x.Detail, detail));
+        Render<ForeignKeyViewer>(p => p.Add(x => x.Detail, detail));
 
     [Fact]
     public void SameColumnWithANewValue_LooksUpTheNewRow()
@@ -53,7 +53,7 @@ public class ForeignKeyViewerTests : TestContext
         var cut = RenderViewer(Customer(1));
         cut.WaitForAssertion(() => ViewerJson(cut).ShouldContain("Ada"));
 
-        cut.SetParametersAndRender(p => p.Add(x => x.Detail, Customer(2)));
+        cut.Render(p => p.Add(x => x.Detail, Customer(2)));
 
         cut.WaitForAssertion(() => ViewerJson(cut).ShouldContain("Grace"));
     }
@@ -67,7 +67,7 @@ public class ForeignKeyViewerTests : TestContext
         Returns(2, Row("Grace"));
         var cut = RenderViewer(Customer(1));
 
-        cut.SetParametersAndRender(p => p.Add(x => x.Detail, Customer(2)));
+        cut.Render(p => p.Add(x => x.Detail, Customer(2)));
         cut.WaitForAssertion(() => ViewerJson(cut).ShouldContain("Grace"));
         cut.InvokeAsync(() => slow.SetResult(Row("Ada")));
 
@@ -89,7 +89,7 @@ public class ForeignKeyViewerTests : TestContext
     {
         Returns(7, Row("Ada"));
         var detail = Customer(7);
-        var cut = RenderComponent<ContextPanel>(p => p.Add(x => x.Request, new SidePanelRequest
+        var cut = Render<ContextPanel>(p => p.Add(x => x.Request, new SidePanelRequest
         {
             View = SidePanelRequest.ForeignKeyView,
             ForeignKey = detail

@@ -15,7 +15,7 @@ using Index = Aion.Components.Index;
 
 namespace Aion.Test.Components;
 
-public class SidePanelTests : TestContext
+public class SidePanelTests : AionBunitContext
 {
     public SidePanelTests()
     {
@@ -43,7 +43,7 @@ public class SidePanelTests : TestContext
     [Fact]
     public async Task OpenCommand_WhileThePanelIsClosed_OpensItOnTheRequestedView()
     {
-        var cut = RenderComponent<Index>();
+        var cut = Render<Index>();
         cut.FindComponents<Stub<ContextPanel>>().ShouldBeEmpty();
 
         await cut.InvokeAsync(() => cut.Instance.Consume(new OpenRequestContextPanel("Transactions", "")));
@@ -55,7 +55,7 @@ public class SidePanelTests : TestContext
     public async Task JsonDetail_WhileThePanelIsClosed_ReachesThePanel()
     {
         var detail = new QueryResponseJsonDetail("Orders", "payload", "{\"a\":1}");
-        var cut = RenderComponent<Index>();
+        var cut = Render<Index>();
 
         await cut.InvokeAsync(() => cut.Instance.Consume(new OpenJsonDetailView(detail)));
 
@@ -68,7 +68,7 @@ public class SidePanelTests : TestContext
     public async Task ForeignKey_WhileThePanelIsClosed_ReachesThePanel()
     {
         var detail = new ForeignKeyDetail("Orders", "customer_id", "customers", "id", 7, Guid.NewGuid(), "shop");
-        var cut = RenderComponent<Index>();
+        var cut = Render<Index>();
 
         await cut.InvokeAsync(() => cut.Instance.Consume(new OpenForeignKeyView(detail)));
 
@@ -80,7 +80,7 @@ public class SidePanelTests : TestContext
     [Fact]
     public async Task SecondOpenCommand_WhileThePanelIsOpen_IsANewRequest()
     {
-        var cut = RenderComponent<Index>();
+        var cut = Render<Index>();
         await cut.InvokeAsync(() => cut.Instance.Consume(new OpenRequestContextPanel("Info", "")));
         var first = RequestShown(cut);
 

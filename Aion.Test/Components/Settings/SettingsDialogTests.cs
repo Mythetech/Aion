@@ -13,7 +13,7 @@ using NSubstitute;
 
 namespace Aion.Test.Components.Settings;
 
-public class SettingsDialogTests : TestContext
+public class SettingsDialogTests : AionBunitContext
 {
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
 
@@ -32,7 +32,7 @@ public class SettingsDialogTests : TestContext
 
     private async Task<IRenderedComponent<MudDialogProvider>> OpenDialogAsync()
     {
-        var provider = RenderComponent<MudDialogProvider>();
+        var provider = Render<MudDialogProvider>();
         var dialogs = Services.GetRequiredService<IDialogService>();
         await provider.InvokeAsync(() => dialogs.ShowAsync<SettingsDialog>("Settings"));
         return provider;

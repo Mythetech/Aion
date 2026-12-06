@@ -15,7 +15,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Querying;
 
-public class PendingChangesBarTests : TestContext
+public class PendingChangesBarTests : AionBunitContext
 {
     private readonly EditingFixture _fixture = new();
     private readonly EditState _editState = new() { IsEditMode = true };
@@ -30,7 +30,7 @@ public class PendingChangesBarTests : TestContext
     }
 
     private IRenderedComponent<PendingChangesBar> RenderBar(Aion.Contracts.Queries.Editing.EditableQueryResult? result = null) =>
-        RenderComponent<PendingChangesBar>(p => p
+        Render<PendingChangesBar>(p => p
             .Add(x => x.EditState, _editState)
             .Add(x => x.EditableResult, result ?? _fixture.CreateEditableResult())
             .Add(x => x.TableName, "users")
@@ -156,7 +156,7 @@ public class PendingChangesBarTests : TestContext
 
     private async Task<IRenderedComponent<MudDialogProvider>> ReviewSqlAsync(IRenderedComponent<PendingChangesBar> cut)
     {
-        var provider = RenderComponent<MudDialogProvider>();
+        var provider = Render<MudDialogProvider>();
         await cut.Find(".pending-bar-review").ClickAsync(new MouseEventArgs());
         provider.WaitForAssertion(() => provider.FindAll(".sql-review-caption").ShouldNotBeEmpty());
         return provider;
@@ -195,7 +195,7 @@ public class PendingChangesBarTests : TestContext
             ColumnMetadata = EditingFixture.UserColumns()
         });
 
-        var provider = RenderComponent<MudDialogProvider>();
+        var provider = Render<MudDialogProvider>();
         await cut.Find(".pending-bar-review").ClickAsync(new MouseEventArgs());
 
         provider.WaitForAssertion(() => provider.Markup.ShouldContain("primary key column(s) id"));
@@ -230,11 +230,11 @@ public class PendingChangesBarTests : TestContext
     }
 
     [Fact]
-    public void Dispose_UnsubscribesFromEditState()
+    public async Task Dispose_UnsubscribesFromEditState()
     {
         RenderBar();
 
-        DisposeComponents();
+        await DisposeComponentsAsync();
 
         // A handler left subscribed would try to render off the dispatcher and throw here.
         Should.NotThrow(() => _editState.DiscardAllChanges());

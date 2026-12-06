@@ -12,7 +12,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.CommandPalette;
 
-public class AionCommandPaletteTests : TestContext
+public class AionCommandPaletteTests : AionBunitContext
 {
     private readonly IMessageBus _bus;
 
@@ -33,7 +33,7 @@ public class AionCommandPaletteTests : TestContext
     public void PageHotkey_IsTheOneInAionKeyBindings()
     {
         // Act
-        var cut = RenderComponent<AionCommandPalette>();
+        var cut = Render<AionCommandPalette>();
 
         // Assert
         cut.FindComponent<CommandPaletteHost>().Instance.DisableBuiltInHotkey.ShouldBeTrue();
@@ -44,9 +44,9 @@ public class AionCommandPaletteTests : TestContext
     public async Task OpenCommandPalette_ShowsThePalette()
     {
         // Arrange
-        RenderComponent<MudPopoverProvider>();
-        var dialogs = RenderComponent<MudDialogProvider>();
-        RenderComponent<AionCommandPalette>();
+        Render<MudPopoverProvider>();
+        var dialogs = Render<MudDialogProvider>();
+        Render<AionCommandPalette>();
 
         // Act
         await _bus.PublishAsync(new OpenCommandPalette());

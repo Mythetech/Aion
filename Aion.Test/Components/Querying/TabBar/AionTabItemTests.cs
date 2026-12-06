@@ -8,7 +8,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Querying.TabBar;
 
-public class AionTabItemTests : TestContext
+public class AionTabItemTests : AionBunitContext
 {
     public AionTabItemTests()
     {
@@ -24,7 +24,7 @@ public class AionTabItemTests : TestContext
     {
         var query = new QueryModel { Name = "My Query", SavedQuery = "" };
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query));
 
         cut.Find(".tab-name").TextContent.ShouldBe("My Query");
@@ -35,7 +35,7 @@ public class AionTabItemTests : TestContext
     {
         var query = new QueryModel { Name = "Test", SavedQuery = "" };
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query)
             .Add(x => x.IsActive, true));
 
@@ -47,7 +47,7 @@ public class AionTabItemTests : TestContext
     {
         var query = new QueryModel { Name = "Test", SavedQuery = "" };
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query)
             .Add(x => x.IsActive, false));
 
@@ -59,7 +59,7 @@ public class AionTabItemTests : TestContext
     {
         var query = new QueryModel { Name = "Test", SavedQuery = "", Query = "SELECT 1" };
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query));
 
         cut.Find(".aion-tab-item").ClassList.ShouldContain("dirty");
@@ -70,7 +70,7 @@ public class AionTabItemTests : TestContext
     {
         var query = new QueryModel { Name = "Test", SavedQuery = "", Query = "" };
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query));
 
         cut.Find(".aion-tab-item").ClassList.ShouldNotContain("dirty");
@@ -82,7 +82,7 @@ public class AionTabItemTests : TestContext
         var query = new QueryModel { Name = "Test", SavedQuery = "" };
         QueryModel? clicked = null;
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query)
             .Add(x => x.OnClick, (QueryModel q) => { clicked = q; }));
 
@@ -97,7 +97,7 @@ public class AionTabItemTests : TestContext
         var query = new QueryModel { Name = "Test", SavedQuery = "" };
         QueryModel? closed = null;
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query)
             .Add(x => x.OnClose, (QueryModel q) => { closed = q; }));
 
@@ -112,7 +112,7 @@ public class AionTabItemTests : TestContext
     {
         var query = new QueryModel { Name = "Test", SavedQuery = "", EmphasisColor = "#FF0000" };
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query));
 
         var tabItem = cut.Find(".aion-tab-item");
@@ -127,7 +127,7 @@ public class AionTabItemTests : TestContext
         var query = new QueryModel { Name = "Test", SavedQuery = "", Transaction = new TransactionInfo() };
 
         // Act
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query));
 
         // Assert
@@ -144,7 +144,7 @@ public class AionTabItemTests : TestContext
         var query = new QueryModel { Name = "Test", SavedQuery = "" };
 
         // Act
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query));
 
         // Assert
@@ -163,7 +163,7 @@ public class AionTabItemTests : TestContext
         };
 
         // Act
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query));
 
         // Assert
@@ -175,7 +175,7 @@ public class AionTabItemTests : TestContext
     {
         var query = new QueryModel { Name = "Test", SavedQuery = "" };
 
-        var cut = RenderComponent<AionTabItem>(p => p
+        var cut = Render<AionTabItem>(p => p
             .Add(x => x.Query, query));
 
         var tabItem = cut.Find(".aion-tab-item");

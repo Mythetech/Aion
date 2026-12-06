@@ -19,7 +19,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryResponsePanelTests : TestContext
+public class QueryResponsePanelTests : AionBunitContext
 {
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
     private readonly QueryState _state;
@@ -64,7 +64,7 @@ public class QueryResponsePanelTests : TestContext
         _query.StartExecution();
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         var frame = cut.Find(".query-running");
@@ -79,7 +79,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "no such column: categry_id" });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.Find(".query-error-card").TextContent.ShouldContain("categry_id");
@@ -93,7 +93,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "Worker error: SQLITE_ERROR: sqlite3 result code 1: no such column: categry_id" });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.Find(".query-error-title").TextContent.ShouldBe("No such column");
@@ -109,7 +109,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "division by zero" });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.Find(".query-error-title").TextContent.ShouldBe("Division by zero");
@@ -122,7 +122,7 @@ public class QueryResponsePanelTests : TestContext
         // Arrange
         _query.Query = "SELECT name, price\nFROM products\nWHERE categry_id = 2";
         Complete(new QueryResult { Error = "no such column: categry_id" });
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         cut.Find(".query-error-location").TextContent.ShouldBe("Line 3, column 7");
@@ -141,7 +141,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "division by zero" });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindAll(".query-error-goto").ShouldBeEmpty();
@@ -154,7 +154,7 @@ public class QueryResponsePanelTests : TestContext
         // Arrange
         _query.Query = "SELECT *\nFROM prodcts";
         Complete(new QueryResult { Error = "no such table: prodcts" });
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await cut.FindAll(".mud-tab").First(t => t.TextContent.Contains("Messages")).ClickAsync(new());
@@ -174,7 +174,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         var selection = cut.FindComponent<QueryResultTable>().Instance.SelectionState;
         await cut.InvokeAsync(() => selection.ToggleSelection(1, ctrlKey: true, shiftKey: false, order: [0, 1, 2]));
 
@@ -190,7 +190,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         var selection = cut.FindComponent<QueryResultTable>().Instance.SelectionState;
 
         // Act
@@ -209,7 +209,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(Rows(3));
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindAll(".query-selection-count").ShouldBeEmpty();
@@ -220,7 +220,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         var selection = cut.FindComponent<QueryResultTable>().Instance.SelectionState;
         await cut.InvokeAsync(() => selection.ToggleSelection(1, ctrlKey: true, shiftKey: false, order: [0, 1, 2]));
 
@@ -237,7 +237,7 @@ public class QueryResponsePanelTests : TestContext
         // Arrange
         Services.GetRequiredService<ResultsSettings>().RowLimit = 2;
         Complete(Rows(5));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await cut.Find("[aria-label='Export to CSV']").ClickAsync(new());
@@ -258,7 +258,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(15));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await FindInResultsAsync(cut, "1", expectedRows: 7);
 
         // Act
@@ -274,7 +274,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(15));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await FindInResultsAsync(cut, "12", expectedRows: 1);
 
         // Act
@@ -314,7 +314,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Prices());
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await SortByAsync(cut, "price");
         await SortByAsync(cut, "price");
 
@@ -337,7 +337,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(15));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await SortByAsync(cut, "id");
         await SortByAsync(cut, "id");
         await FindInResultsAsync(cut, "1", expectedRows: 7);
@@ -355,7 +355,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Prices());
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await SortByAsync(cut, "price");
         await SortByAsync(cut, "price");
         await SortByAsync(cut, "price");
@@ -373,7 +373,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Prices());
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await SortByAsync(cut, "price");
 
         // Act
@@ -388,7 +388,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Prices());
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await SortByAsync(cut, "price");
         await RunAsync(cut, Rows(3));
 
@@ -426,7 +426,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "no such column: categry_id" });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.WaitForAssertion(() =>
@@ -443,7 +443,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "no such table: prodcts" });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.WaitForAssertion(() =>
@@ -459,7 +459,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "no such column: weight" });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindAll(".query-error-suggestion").ShouldBeEmpty();
@@ -472,7 +472,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "boom" });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         var footer = cut.Find(".query-response-footer");
@@ -489,7 +489,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Columns = ["id"], Rows = [new Dictionary<string, object> { ["id"] = 1 }] });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindAll(".query-error-card").ShouldBeEmpty();
@@ -508,7 +508,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { RowsAffected = affected });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindComponents<QueryResultTable>().ShouldBeEmpty();
@@ -523,7 +523,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult());
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindComponents<QueryResultTable>().ShouldBeEmpty();
@@ -538,7 +538,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Columns = ["id", "name"] });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindComponents<QueryResultTable>().Count.ShouldBe(1);
@@ -550,7 +550,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await RunAsync(cut, new QueryResult(), QueryResultKind.EstimatedPlan);
 
         // Act
@@ -567,7 +567,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { Error = "Query cancelled", Cancelled = true });
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindAll(".query-error-card").ShouldBeEmpty();
@@ -581,7 +581,7 @@ public class QueryResponsePanelTests : TestContext
         // Arrange
         const string raw = "Worker error: SQLITE_ERROR: sqlite3 result code 1: no such column: categry_id";
         Complete(new QueryResult { Error = raw });
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         var copy = cut.FindComponent<QueryErrorCard>().FindComponent<MtCopyButton>().Instance;
@@ -608,7 +608,7 @@ public class QueryResponsePanelTests : TestContext
         CompleteInEditMode();
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.Find(".pending-bar-title").TextContent.ShouldBe("Editing products");
@@ -622,7 +622,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(Rows(2));
 
         // Act
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Assert
         cut.FindAll(".pending-bar").ShouldBeEmpty();
@@ -633,7 +633,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         CompleteInEditMode();
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await cut.Find(".pending-bar-stop").ClickAsync(new());
@@ -666,7 +666,7 @@ public class QueryResponsePanelTests : TestContext
             ]
         };
         Complete(new QueryResult { Columns = ["id", "customer_id"], Rows = [new Dictionary<string, object> { ["id"] = 1, ["customer_id"] = 7 }] });
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await cut.Find(".pending-bar-stop").ClickAsync(new());
@@ -682,7 +682,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(new QueryResult { Error = "no such table: prodcts" });
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await cut.FindAll(".mud-tab").First(t => t.TextContent.Contains("Messages")).ClickAsync(new());
@@ -703,7 +703,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { RowsAffected = 1 });
         _log.RecordBegin(_query.Id, At);
         _log.RecordRun(_query.Id, "UPDATE products SET stock = 0 WHERE id = 1", new QueryResult { RowsAffected = 1 }, At, TimeSpan.FromMilliseconds(43));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await OpenMessagesAsync(cut);
@@ -723,7 +723,7 @@ public class QueryResponsePanelTests : TestContext
         Complete(new QueryResult { RowsAffected = 1 });
         _log.RecordBegin(Guid.NewGuid(), At);
         _log.RecordRun(_query.Id, "DELETE FROM carts", new QueryResult { RowsAffected = 1 }, At, TimeSpan.Zero);
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await OpenMessagesAsync(cut);
@@ -738,7 +738,7 @@ public class QueryResponsePanelTests : TestContext
         // Arrange
         Complete(new QueryResult { RowsAffected = 1 });
         _log.RecordBegin(_query.Id, At);
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await OpenMessagesAsync(cut);
 
         // Act
@@ -754,7 +754,7 @@ public class QueryResponsePanelTests : TestContext
         // Arrange
         Complete(new QueryResult { Error = "no such table: prodcts" });
         _log.RecordRun(_query.Id, "SELECT *\nFROM prodcts", new QueryResult { Error = "no such table: prodcts" }, At, TimeSpan.Zero);
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await OpenMessagesAsync(cut);
@@ -791,7 +791,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await RunAsync(cut, new QueryResult(), QueryResultKind.EstimatedPlan);
@@ -806,7 +806,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await RunAsync(cut, new QueryResult(), QueryResultKind.ActualPlan);
@@ -821,7 +821,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await cut.InvokeAsync(() =>
@@ -839,7 +839,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await RunAsync(cut, new QueryResult(), QueryResultKind.EstimatedPlan);
         cut.WaitForAssertion(() => ActiveResultsTab(cut).ShouldBe("Estimated Plan"));
 
@@ -856,7 +856,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await OpenMessagesAsync(cut);
 
         // Act
@@ -874,7 +874,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(3));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await RunAsync(cut, new QueryResult(), kind);
@@ -893,7 +893,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(10));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act: ids 1 and 10 contain "1".
         await FindInResultsAsync(cut, "1", expectedRows: 2);
@@ -907,7 +907,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(Rows(10));
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
         await FindInResultsAsync(cut, "1", expectedRows: 2);
 
         // Act
@@ -922,7 +922,7 @@ public class QueryResponsePanelTests : TestContext
     {
         // Arrange
         Complete(new QueryResult { RowsAffected = 4 });
-        var cut = RenderComponent<QueryResponsePanel>();
+        var cut = Render<QueryResponsePanel>();
 
         // Act
         await cut.Find("input[placeholder='Find in results...']").InputAsync(new ChangeEventArgs { Value = "x" });

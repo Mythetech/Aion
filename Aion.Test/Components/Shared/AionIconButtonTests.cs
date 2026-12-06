@@ -7,7 +7,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Shared;
 
-public class AionIconButtonTests : TestContext
+public class AionIconButtonTests : AionBunitContext
 {
     public AionIconButtonTests()
     {
@@ -18,7 +18,7 @@ public class AionIconButtonTests : TestContext
     [Fact]
     public void AriaLabel_DefaultsToTooltip()
     {
-        var cut = RenderComponent<AionIconButton>(p => p
+        var cut = Render<AionIconButton>(p => p
             .Add(x => x.Icon, AionIcons.Settings)
             .Add(x => x.Tooltip, "Settings"));
 
@@ -28,7 +28,7 @@ public class AionIconButtonTests : TestContext
     [Fact]
     public void AriaLabel_OverridesTooltip()
     {
-        var cut = RenderComponent<AionIconButton>(p => p
+        var cut = Render<AionIconButton>(p => p
             .Add(x => x.Icon, AionIcons.Close)
             .Add(x => x.Tooltip, "Close")
             .Add(x => x.AriaLabel, "Close Query1"));
@@ -39,7 +39,7 @@ public class AionIconButtonTests : TestContext
     [Fact]
     public void AriaLabel_WithoutTooltip_IsRendered()
     {
-        var cut = RenderComponent<AionIconButton>(p => p
+        var cut = Render<AionIconButton>(p => p
             .Add(x => x.Icon, AionIcons.Aion)
             .Add(x => x.AriaLabel, "About Aion"));
 
@@ -49,7 +49,7 @@ public class AionIconButtonTests : TestContext
     [Fact]
     public void TooltipPlacement_IsPassedToTheTooltip()
     {
-        var cut = RenderComponent<AionIconButton>(p => p
+        var cut = Render<AionIconButton>(p => p
             .Add(x => x.Icon, AionIcons.Close)
             .Add(x => x.Tooltip, "Close panel")
             .Add(x => x.TooltipPlacement, Placement.Left));
@@ -60,7 +60,7 @@ public class AionIconButtonTests : TestContext
     [Fact]
     public void AriaLabel_IsOmittedWhenNothingDescribesTheButton()
     {
-        var cut = RenderComponent<AionIconButton>(p => p.Add(x => x.Icon, AionIcons.Add));
+        var cut = Render<AionIconButton>(p => p.Add(x => x.Icon, AionIcons.Add));
 
         cut.Find("button").HasAttribute("aria-label").ShouldBeFalse();
     }

@@ -22,7 +22,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryEditorTransactionTests : TestContext
+public class QueryEditorTransactionTests : AionBunitContext
 {
     private readonly QueryState _state;
     private readonly IDatabaseProviderFactory _factory = Substitute.For<IDatabaseProviderFactory>();
@@ -108,7 +108,7 @@ public class QueryEditorTransactionTests : TestContext
         OpenTransaction();
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.Find(".run-query-button").TextContent.ShouldContain("Run");
@@ -119,7 +119,7 @@ public class QueryEditorTransactionTests : TestContext
     public void TransactionBar_ShowsStateOnlyWhileTransactionIsOpen()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         cut.FindAll(".transaction-bar").ShouldBeEmpty();
 
         // Act
@@ -142,7 +142,7 @@ public class QueryEditorTransactionTests : TestContext
         var started = _query.Transaction!.Value.StartTime.ToLocalTime().ToString("t");
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.Find(".transaction-bar-summary").TextContent.ShouldBe($"3 statements · 6 rows changed · started {started}");
@@ -155,7 +155,7 @@ public class QueryEditorTransactionTests : TestContext
         OpenTransaction(statements: 1, rowsEach: 1);
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         cut.Find(".transaction-bar-summary").TextContent.ShouldStartWith("1 statement · 1 row changed · started");
@@ -167,7 +167,7 @@ public class QueryEditorTransactionTests : TestContext
         // Arrange
         OpenTransaction(statements: 1);
         var transactionId = _query.Transaction!.Value.Id;
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await cut.Find(".run-query-button").ClickAsync(new MouseEventArgs());
@@ -185,7 +185,7 @@ public class QueryEditorTransactionTests : TestContext
         // Arrange
         OpenTransaction();
         var transactionId = _query.Transaction!.Value.Id;
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await cut.Find(".transaction-bar-commit").ClickAsync(new MouseEventArgs());
@@ -202,7 +202,7 @@ public class QueryEditorTransactionTests : TestContext
         // Arrange
         OpenTransaction();
         var transactionId = _query.Transaction!.Value.Id;
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await cut.Find(".transaction-bar-rollback").ClickAsync(new MouseEventArgs());
@@ -221,7 +221,7 @@ public class QueryEditorTransactionTests : TestContext
         OpenTransaction();
 
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         FindToggle(cut, "Transactions")!.Instance.Disabled.ShouldBeTrue();
@@ -231,7 +231,7 @@ public class QueryEditorTransactionTests : TestContext
     public async Task Toggles_TurnTheTabsRunOptionsOnAndOff()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await FindToggle(cut, "Transactions")!.Find("button").ClickAsync(new MouseEventArgs());
@@ -249,7 +249,7 @@ public class QueryEditorTransactionTests : TestContext
     public void PlanToggles_AreShownWhenProviderSupportsThem()
     {
         // Act
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Assert
         FindToggle(cut, "Estimated plan").ShouldNotBeNull();
@@ -268,9 +268,9 @@ public class QueryEditorTransactionTests : TestContext
 
         // Act
         _connection.Type = DatabaseType.WasmSQLite;
-        var sqlite = RenderComponent<QueryEditor>();
+        var sqlite = Render<QueryEditor>();
         _connection.Type = DatabaseType.LiteDB;
-        var liteDb = RenderComponent<QueryEditor>();
+        var liteDb = Render<QueryEditor>();
 
         // Assert
         FindToggle(sqlite, "Estimated plan").ShouldNotBeNull();
@@ -287,7 +287,7 @@ public class QueryEditorTransactionTests : TestContext
         ((IActualQueryPlanProvider)_provider)
             .GetActualPlanAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new QueryPlan { PlanType = "Actual", PlanFormat = "TEXT", PlanContent = "Update on accounts" });
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
 
         // Act
         await cut.Find(".run-query-button").ClickAsync(new MouseEventArgs());

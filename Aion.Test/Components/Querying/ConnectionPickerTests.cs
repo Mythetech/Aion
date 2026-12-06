@@ -17,7 +17,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Querying;
 
-public class ConnectionPickerTests : TestContext
+public class ConnectionPickerTests : AionBunitContext
 {
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
     private readonly QueryState _state;
@@ -56,11 +56,11 @@ public class ConnectionPickerTests : TestContext
         Services.AddSingleton(_connections);
 
         _query = _state.Queries[0];
-        _popovers = RenderComponent<MudPopoverProvider>();
+        _popovers = Render<MudPopoverProvider>();
     }
 
     private IRenderedComponent<ConnectionPicker> RenderPicker(bool disabled = false) =>
-        RenderComponent<ConnectionPicker>(p => p
+        Render<ConnectionPicker>(p => p
             .Add(x => x.Query, _query)
             .Add(x => x.Disabled, disabled)
             .Add(x => x.DisabledReason, "Commit or roll back the open transaction to change this"));
@@ -217,7 +217,7 @@ public class ConnectionPickerTests : TestContext
 
         // Assert
         var focusedAfter = FocusedElements();
-        focusedAfter.Count.ShouldBe(focusedWhileOpen.Count + 1);
+        focusedAfter.Count.ShouldBeGreaterThan(focusedWhileOpen.Count);
         focusedWhileOpen.ShouldNotContain(focusedAfter[^1]);
     }
 

@@ -24,7 +24,7 @@ using Aion.Test.TestDoubles;
 
 namespace Aion.Test.Components.Querying;
 
-public class QueryEditorRunTests : TestContext
+public class QueryEditorRunTests : AionBunitContext
 {
     private const string Full = "SELECT 1;\nSELECT name FROM products";
     private const string Selected = "SELECT name FROM products";
@@ -114,7 +114,7 @@ public class QueryEditorRunTests : TestContext
     public async Task RunningASelection_ExecutesTheSelectionWithoutPuttingItInTheTab()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         InitializedEditor(cut);
 
         // Act
@@ -133,7 +133,7 @@ public class QueryEditorRunTests : TestContext
     public async Task TextTypedWhileARunIsInProgress_IsKeptWhenTheRunFinishes()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         InitializedEditor(cut);
         var run = cut.InvokeAsync(() => _bus.PublishAsync(new RunQuery()));
         await _providerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -165,7 +165,7 @@ public class QueryEditorRunTests : TestContext
     public async Task RunShortcutInTheEditor_RunsTheQuery()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         var editor = InitializedEditor(cut);
 
         // Act
@@ -183,7 +183,7 @@ public class QueryEditorRunTests : TestContext
     public async Task RunShortcutWhileTheTabRuns_CancelsTheRun()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         var editor = InitializedEditor(cut);
         await cut.InvokeAsync(() => editor.ActionCallback("aion.run-query"));
         await _providerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -205,7 +205,7 @@ public class QueryEditorRunTests : TestContext
         var other = _state.AddQuery("Other");
         _state.UpdateQueryConnection(other, _connection);
         _state.UpdateQueryDatabase(other, "shop");
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         var editor = InitializedEditor(cut);
         await cut.InvokeAsync(() => _bus.PublishAsync(new FocusQuery(_query)));
         await cut.InvokeAsync(() => editor.ActionCallback("aion.run-query"));
@@ -227,7 +227,7 @@ public class QueryEditorRunTests : TestContext
     public async Task ActiveTabChangedOutsideTheEditor_IsShownInTheEditor()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         InitializedEditor(cut);
 
         // Act
@@ -245,7 +245,7 @@ public class QueryEditorRunTests : TestContext
         // Arrange
         var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _bus.Subscribe(new PaletteRecorder(opened));
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         var editor = InitializedEditor(cut);
 
         // Act
@@ -276,7 +276,7 @@ public class QueryEditorRunTests : TestContext
         var notifications = new List<AddNotification>();
         _bus.Subscribe(new NotificationRecorder(notifications));
         _state.UpdateQueryDatabase(_query, "");
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         InitializedEditor(cut);
 
         // Act
@@ -301,7 +301,7 @@ public class QueryEditorRunTests : TestContext
     {
         // Arrange
         var other = _state.AddQuery("Other");
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         InitializedEditor(cut);
         EditorShows(other.Query);
         await cut.InvokeAsync(() => _bus.PublishAsync(new FocusQuery(_query)));
@@ -319,7 +319,7 @@ public class QueryEditorRunTests : TestContext
     public async Task RunningASelection_RecordsTheSelectionAsTheExecutedSql()
     {
         // Arrange
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         InitializedEditor(cut);
 
         // Act
@@ -358,7 +358,7 @@ public class QueryEditorRunTests : TestContext
         var prompt = new PasswordPromptFake(_connection, entersPassword: false);
         _bus.Subscribe(prompt);
         _providerResult.SetResult(new QueryResult());
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         InitializedEditor(cut);
 
         await cut.InvokeAsync(() => _bus.PublishAsync(new RunQuery())).WaitAsync(TimeSpan.FromSeconds(5));
@@ -373,7 +373,7 @@ public class QueryEditorRunTests : TestContext
         _connection.HealthStatus = ConnectionHealthStatus.NeedsPassword;
         var prompt = new PasswordPromptFake(_connection, entersPassword: true);
         _bus.Subscribe(prompt);
-        var cut = RenderComponent<QueryEditor>();
+        var cut = Render<QueryEditor>();
         InitializedEditor(cut);
 
         var run = cut.InvokeAsync(() => _bus.PublishAsync(new RunQuery()));

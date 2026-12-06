@@ -7,7 +7,7 @@ using Shouldly;
 
 namespace Aion.Test.Components.Infrastructure.MessageBus;
 
-public class MessageBusTests : TestContext
+public class MessageBusTests : AionBunitContext
 {
     private IMessageBus _bus;
 
@@ -41,7 +41,7 @@ public class MessageBusTests : TestContext
     {
         // Arrange
         _bus.RegisterConsumerType<TestCommand, TestComponentConsumer>();
-        var cut = RenderComponent<TestComponentConsumer>();
+        var cut = Render<TestComponentConsumer>();
         
         // Act
         await _bus.PublishAsync(new TestCommand("HelloWorld!"));
@@ -57,8 +57,8 @@ public class MessageBusTests : TestContext
         _bus.RegisterConsumerType<TestCommand, TestComponentConsumer>();
         _bus.RegisterConsumerType<TestCommand, TestExceptionThrowingConsumer>();
         
-        var normalConsumer = RenderComponent<TestComponentConsumer>();
-        var throwingConsumer = RenderComponent<TestExceptionThrowingConsumer>();
+        var normalConsumer = Render<TestComponentConsumer>();
+        var throwingConsumer = Render<TestExceptionThrowingConsumer>();
         
         // Act 
         await _bus.PublishAsync(new TestCommand("HelloWorld!"));
@@ -74,9 +74,9 @@ public class MessageBusTests : TestContext
         _bus.RegisterConsumerType<TestCommand, TestComponentConsumer>();
         _bus.RegisterConsumerType<TestCommand, TestExceptionThrowingConsumer>();
         
-        var initialThrowingConsumer = RenderComponent<TestExceptionThrowingConsumer>();
-        var throwingConsumer = RenderComponent<TestExceptionThrowingConsumer>();
-        var normalConsumer = RenderComponent<TestComponentConsumer>();
+        var initialThrowingConsumer = Render<TestExceptionThrowingConsumer>();
+        var throwingConsumer = Render<TestExceptionThrowingConsumer>();
+        var normalConsumer = Render<TestComponentConsumer>();
         
         // Act 
         await _bus.PublishAsync(new TestCommand("HelloWorld!"));
