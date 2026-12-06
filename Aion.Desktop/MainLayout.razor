@@ -1,4 +1,6 @@
 @inherits LayoutComponentBase
+@using Aion.Components
+@using Aion.Components.AppContextPanel
 @using Aion.Components.Theme
 @using MudBlazor;
 @using Mythetech.Framework.Components.AppContextDrawer
@@ -26,6 +28,8 @@
 @using Aion.Components.CommandPalette
 @using Mythetech.Framework.Infrastructure.Plugins
 @using Mythetech.Framework.Infrastructure.Settings
+@using Aion.Desktop.Updates
+@using Hermes.Blazor.Components
 @implements IDisposable
 
 <AionThemeProvider @ref="_themeProvider" />
@@ -38,15 +42,19 @@
 <AionCommandPalette />
 
 <MudLayout Class="custom-title-bar-layout">
-    <Hermes.Blazor.Components.HermesTitleBar Height="38">
+    <HermesTitleBar Height="38">
         <div class="aion-title-bar-content" data-hermes-drag>
             <div class="aion-title-bar-spacer"></div>
             <div class="no-drag hermes-no-drag aion-title-bar-search">
                 <SearchBar />
             </div>
-            <div class="aion-title-bar-spacer"></div>
+            <div class="aion-title-bar-spacer d-flex justify-end">
+                <div class="no-drag hermes-no-drag aion-title-bar-actions">
+                    <UpdateButton />
+                </div>
+            </div>
         </div>
-    </Hermes.Blazor.Components.HermesTitleBar>
+    </HermesTitleBar>
     <MudDrawer @bind-Open="@AppState.SideBarOpen" Variant="DrawerVariant.Mini" Style="overflow: hidden;">
         <AppContextDrawer @bind-IsOpen="@AppState.SideBarOpen" @bind-ActivePanelId="@_activePanelId"
                           ShowPluginPanels="true" MaxWidth="800">
@@ -208,7 +216,7 @@
     protected async Task OpenAboutAion()
     {
         var options = AionDialogs.CreateDefaultOptions();
-        var dialog = await DialogService.ShowAsync<AppContextPanel.AboutAion>("About", options);
+        var dialog = await DialogService.ShowAsync<AboutAion>("About", options);
         await dialog.Result;
     }
 
@@ -248,6 +256,6 @@
     private async Task ContextMenu_DeleteConnection()
     {
         if (_contextMenuConnection == null) return;
-        await Bus.PublishAsync(new Connections.Commands.DeleteConnection(_contextMenuConnection.Id));
+        await Bus.PublishAsync(new Aion.Components.Connections.Commands.DeleteConnection(_contextMenuConnection.Id));
     }
 }

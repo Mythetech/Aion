@@ -304,6 +304,9 @@ html {
     box-sizing: border-box;
     -webkit-app-region: drag;
     app-region: drag;
+}
+
+.custom-title-bar-layout .hermes-title-bar {
     background: linear-gradient(90deg, var(--mud-palette-surface), color-mix(in srgb, var(--mud-palette-primary) 10%, transparent));
 }
 
@@ -314,6 +317,13 @@ html {
 .aion-title-bar-search {
     width: 50%;
     min-width: 200px;
+}
+
+.aion-title-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 8px;
 }
 
 /* Interactive elements must opt out of drag */
@@ -330,6 +340,7 @@ html {
 }
 
 .custom-title-bar-layout .mud-main-content {
+    margin-top: 38px;
     height: calc(100dvh - 38px);
 }
 

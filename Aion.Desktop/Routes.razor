@@ -2,9 +2,9 @@
 @using Aion.Components
 @using Microsoft.AspNetCore.Components.Web
 
-<Router AppAssembly="@GetType().Assembly" AdditionalAssemblies="[typeof(App).Assembly]">
+<Router AppAssembly="@GetType().Assembly" AdditionalAssemblies="[typeof(RegistrationExtensions).Assembly]">
     <Found Context="routeData">
-        <RouteView RouteData="@routeData" DefaultLayout="@typeof(Components.MainLayout)" />
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
     </Found>
     <NotFound>
         <PageTitle>Not found</PageTitle>
