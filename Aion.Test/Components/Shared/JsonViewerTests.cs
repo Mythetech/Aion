@@ -58,4 +58,23 @@ public class JsonViewerTests : AionBunitContext
         // Assert
         cut.Find(".json-viewer > .json-viewer-body pre").ShouldNotBeNull();
     }
+
+    [Fact]
+    public void FormattedViews_ShownTogether_EachGetTheirOwnEditor()
+    {
+        // Arrange
+        var guard = Substitute.For<IJsGuardService>();
+        guard.IsReady("monaco").Returns(true);
+        guard.WaitForReadyAsync(Arg.Any<Microsoft.JSInterop.IJSRuntime>(), "monaco", Arg.Any<TimeSpan?>()).Returns(true);
+        Services.AddSingleton(guard);
+
+        // Act
+        var panel = Render<JsonViewer>(p => p.Add(x => x.Json, Json).Add(x => x.ViewMode, "formatted"));
+        var dialog = Render<JsonViewer>(p => p.Add(x => x.Json, Json).Add(x => x.ViewMode, "formatted"));
+
+        // Assert
+        var panelEditor = panel.FindComponent<BlazorMonaco.Editor.StandaloneCodeEditor>().Instance.Id;
+        var dialogEditor = dialog.FindComponent<BlazorMonaco.Editor.StandaloneCodeEditor>().Instance.Id;
+        panelEditor.ShouldNotBe(dialogEditor);
+    }
 }
