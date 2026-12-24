@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Aion.Contracts.Database;
 using Aion.Contracts.Queries;
 using LiteDB;
@@ -6,7 +7,9 @@ namespace Aion.Core.Database.LiteDB;
 
 public class LiteDBProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryPlanParsingProvider
 {
-    private readonly Dictionary<string, (LiteDatabase Db, bool InTransaction)> _activeTransactions = new();
+    private const string TransactionNotOpenMessage = "This transaction is no longer open. Roll back to clear it.";
+
+    private readonly ConcurrentDictionary<string, LiteDBTransaction> _activeTransactions = new();
 
     public IStandardDatabaseCommands Commands { get; } = new LiteDBCommands();
     public DatabaseType DatabaseType => DatabaseType.LiteDB;
@@ -364,55 +367,68 @@ public class LiteDBProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
         });
     }
 
-    public Task<TransactionInfo> BeginTransactionAsync(string connectionString)
+    public async Task<TransactionInfo> BeginTransactionAsync(string connectionString)
     {
         var transactionInfo = new TransactionInfo();
-
-        var db = new LiteDatabase(connectionString);
-        db.BeginTrans();
-
-        _activeTransactions[transactionInfo.Id] = (db, true);
-
-        return Task.FromResult(transactionInfo);
+        _activeTransactions[transactionInfo.Id] = await LiteDBTransaction.BeginAsync(connectionString);
+        return transactionInfo;
     }
 
-    public Task CommitTransactionAsync(string connectionString, string transactionId)
+    public async Task CommitTransactionAsync(string connectionString, string transactionId)
     {
-        if (!_activeTransactions.Remove(transactionId, out var entry))
+        if (!_activeTransactions.TryRemove(transactionId, out var transaction))
         {
-            throw new InvalidOperationException("This transaction is no longer open. Roll back to clear it.");
+            throw new InvalidOperationException(TransactionNotOpenMessage);
         }
 
-        using (entry.Db)
+        await transaction.EndAsync(db =>
         {
-            entry.Db.Commit();
-        }
-        return Task.CompletedTask;
+            if (!db.Commit()) throw new InvalidOperationException(TransactionNotOpenMessage);
+        });
     }
 
-    public Task RollbackTransactionAsync(string connectionString, string transactionId)
+    public async Task RollbackTransactionAsync(string connectionString, string transactionId)
     {
-        if (_activeTransactions.Remove(transactionId, out var entry))
+        if (_activeTransactions.TryRemove(transactionId, out var transaction))
         {
-            using (entry.Db)
+            await transaction.EndAsync(db => db.Rollback());
+        }
+    }
+
+    public async Task<QueryResult> ExecuteInTransactionAsync(string connectionString, string query, string transactionId, CancellationToken cancellationToken)
+    {
+        if (!_activeTransactions.TryGetValue(transactionId, out var transaction))
+        {
+            return new QueryResult { Error = TransactionNotOpenMessage };
+        }
+
+        if (TransactionStatementGuard.ForLiteDb(query) is { } refusal)
+        {
+            return new QueryResult { Error = refusal };
+        }
+
+        var result = await transaction.RunAsync(db => ExecuteStatement(db, query, cancellationToken));
+
+        if (await transaction.HasEndedAsync())
+        {
+            await RollbackTransactionAsync(connectionString, transactionId);
+            result.TransactionEnded = true;
+            if (result.ErrorDetail is { } error)
             {
-                entry.Db.Rollback();
+                var end = EndedTransactionText.RolledBack("LiteDB");
+                result.SetError(error with { Raw = $"{result.Error} {end}", Message = $"{error.Message} {end}" });
             }
         }
-        return Task.CompletedTask;
+
+        return result;
     }
 
-    public Task<QueryResult> ExecuteInTransactionAsync(string connectionString, string query, string transactionId, CancellationToken cancellationToken)
+    private static QueryResult ExecuteStatement(LiteDatabase db, string query, CancellationToken cancellationToken)
     {
-        if (!_activeTransactions.TryGetValue(transactionId, out var entry))
-        {
-            return Task.FromResult(new QueryResult { Error = "Transaction not found" });
-        }
-
         var result = new QueryResult();
         try
         {
-            var reader = entry.Db.Execute(query);
+            using var reader = db.Execute(query);
 
             if (reader.HasValues)
             {
@@ -458,17 +474,17 @@ public class LiteDBProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
             }
 
             SetRowsAffected(query, result);
-            return Task.FromResult(result);
+            return result;
         }
         catch (OperationCanceledException)
         {
             result.Cancelled = true;
-            return Task.FromResult(result);
+            return result;
         }
         catch (Exception ex)
         {
             result.SetError(LiteDBErrors.ToQueryError(ex, query));
-            return Task.FromResult(result);
+            return result;
         }
     }
 }

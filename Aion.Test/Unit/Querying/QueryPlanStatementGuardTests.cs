@@ -54,6 +54,11 @@ public class QueryPlanStatementGuardTests
     [InlineData("INSERT INTO t VALUES (1)")]
     [InlineData("UPDATE t SET a = 1; SELECT * FROM t;")]
     [InlineData("SET @id = 1; DELETE FROM t WHERE id = @id")]
+    [InlineData("UPDATE t SET a = 'Tom &amp; Jerry; back' WHERE id = 1")]
+    [InlineData("SELECT `a;b`, \"c;d\" FROM t -- x; COMMIT\n")]
+    [InlineData("SELECT 1 # x; COMMIT\n")]
+    [InlineData("(SELECT 1)")]
+    [InlineData("ROLLBACK TO SAVEPOINT x")]
     public void MySqlTransaction_AllowsDmlAndReads(string query)
     {
         MySqlStatementGuard.GetTransactionRefusal(query).ShouldBeNull();
@@ -64,6 +69,13 @@ public class QueryPlanStatementGuardTests
     [InlineData("UPDATE t SET a = 1; ALTER TABLE t ADD b int")]
     [InlineData("TRUNCATE t")]
     [InlineData("SET autocommit = 1")]
+    [InlineData("SET @@session.`autocommit` = 1")]
+    [InlineData("SET PASSWORD = 'x'")]
+    [InlineData("SELECT 1--1; DROP TABLE t")]
+    [InlineData("SELECT 1#'\n; DROP TABLE t #'")]
+    [InlineData("SELECT 'a\\'; DROP TABLE t; -- '")]
+    [InlineData("SELECT 'a\\''; DROP TABLE t; -- '")]
+    [InlineData("SELECT 1 /*!50000 ; DROP TABLE t */")]
     [InlineData("CALL do_things()")]
     [InlineData("/*!50000 DROP TABLE t */")]
     public void MySqlTransaction_RefusesStatementsThatCommitImplicitly(string query)

@@ -87,6 +87,20 @@ public class QueryMessageRecorderTests
     }
 
     [Fact]
+    public async Task StatementThatEndsTheTransactionWithoutAnError_IsNotLoggedAsARollback()
+    {
+        // Arrange
+        _provider.ExecuteInTransactionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new QueryResult { TransactionEnded = true });
+
+        // Act
+        await _connections.ExecuteQueryAsync(_query, CancellationToken.None);
+
+        // Assert
+        _log.For(_query.Id).Last().Text.ShouldBe("Transaction ended by the statement");
+    }
+
+    [Fact]
     public async Task ClosingTheTab_DropsItsLog()
     {
         // Arrange

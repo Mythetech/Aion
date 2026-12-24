@@ -15,6 +15,8 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
 {
     private const string TransactionNotOpenMessage = "This transaction is no longer open. Roll back to clear it.";
     private const int DeadlockErrorNumber = 1213;
+    private const int LockTableFullErrorNumber = 1206;
+    private const int LockWaitTimeoutErrorNumber = 1205;
 
     private readonly ILogger<MySqlProvider> _logger;
     private readonly ConcurrentDictionary<string, OpenTransaction> _activeTransactions = new();
@@ -315,6 +317,12 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
             return new QueryResult { Error = TransactionNotOpenMessage };
         }
 
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            return new QueryResult { Error = EndedTransactionText.BeforeStatement, TransactionEnded = true };
+        }
+
         var refusal = MySqlStatementGuard.GetTransactionRefusal(query);
         if (refusal != null)
         {
@@ -326,7 +334,11 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
         try
         {
             await using var cmd = new MySqlCommand(query, open.Connection, open.Transaction);
-            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+
+            // The driver stops watching the token once the statement is sent, so the server is told to stop it.
+            await using var stop = cancellationToken.Register(() => StopStatement(cmd));
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken)
+                                     ?? throw new OperationCanceledException(cancellationToken);
 
             await QueryResultReader.ReadAsync(reader, result, cancellationToken);
 
@@ -336,24 +348,58 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
 
             return result;
         }
-        catch (MySqlException ex) when (ex.Number == DeadlockErrorNumber)
-        {
-            // MySQL rolls back the whole transaction on a deadlock and later statements would autocommit,
-            // so the connection is released rather than left looking like an open transaction.
-            if (_activeTransactions.TryRemove(transactionId, out var aborted))
-            {
-                await aborted.DisposeAsync();
-            }
-
-            result.SetError(MySqlErrors.ToQueryError(ex, query,
-                $"{ex.Message} MySQL rolled back the whole transaction, so none of its changes were kept."));
-            return result;
-        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            result.SetError(MySqlErrors.ToQueryError(ex, query));
+            if (!await RolledBackTransactionAsync(open, ex))
+            {
+                if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+
+                result.SetError(MySqlErrors.ToQueryError(ex, query));
+                return result;
+            }
+
+            // Later statements would autocommit, so the connection is released rather than left looking like an open transaction.
+            await ReleaseAsync(transactionId);
+
+            result.SetError(MySqlErrors.ToQueryError(ex, query, $"{ex.Message} {EndedTransactionText.RolledBack("MySQL")}"));
+            result.TransactionEnded = true;
             return result;
         }
+    }
+
+    private void StopStatement(MySqlCommand cmd)
+    {
+        try
+        {
+            cmd.Cancel();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not cancel the running statement");
+        }
+    }
+
+    private static async Task<bool> RolledBackTransactionAsync(OpenTransaction open, Exception error)
+    {
+        if (open.HasEnded) return true;
+
+        switch ((error as MySqlException)?.Number)
+        {
+            case DeadlockErrorNumber or LockTableFullErrorNumber:
+                return true;
+            case LockWaitTimeoutErrorNumber:
+                await using (var cmd = new MySqlCommand("SELECT @@innodb_rollback_on_timeout", open.Connection, open.Transaction))
+                {
+                    return Convert.ToBoolean(await cmd.ExecuteScalarAsync());
+                }
+            default:
+                return false;
+        }
+    }
+
+    private async Task ReleaseAsync(string transactionId)
+    {
+        if (_activeTransactions.TryRemove(transactionId, out var ended)) await ended.DisposeAsync();
     }
 
     public async Task<List<ColumnInfo>> GetColumnsAsync(string connectionString, string database, string schema, string table)
@@ -580,6 +626,8 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
 
     private sealed record OpenTransaction(MySqlConnection Connection, MySqlTransaction Transaction) : IAsyncDisposable
     {
+        public bool HasEnded => Connection.State != System.Data.ConnectionState.Open;
+
         public async ValueTask DisposeAsync()
         {
             await Transaction.DisposeAsync();

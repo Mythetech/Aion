@@ -126,7 +126,6 @@ public class QueryState : IConsumer<QueryChanged>
     public async Task Remove(QueryModel query)
     {
         Queries.RemoveAll(x => x.Id == query.Id);
-        await _messageBus.PublishAsync(new DeleteQuery(query));
 
         if (Active == null || Active?.Id == query.Id)
         {
@@ -142,6 +141,9 @@ public class QueryState : IConsumer<QueryChanged>
         }
 
         OnStateChanged();
+
+        // Last, because it can wait on the closed tab's transaction, which must not stay on screen meanwhile.
+        await _messageBus.PublishAsync(new DeleteQuery(query));
     }
 
     public void SetActive(QueryModel query)
@@ -310,36 +312,33 @@ public class QueryState : IConsumer<QueryChanged>
     {
         var toRemove = Queries.Where(q => q.Id != query.Id).ToList();
         Queries.RemoveAll(q => q.Id != query.Id);
-        foreach (var q in toRemove)
-        {
-            await _messageBus.PublishAsync(new DeleteQuery(q));
-        }
 
         SetActive(query);
         NormalizeOrder();
         OnStateChanged();
+
+        foreach (var q in toRemove)
+        {
+            await _messageBus.PublishAsync(new DeleteQuery(q));
+        }
     }
 
     public async Task CloseAllTabs()
     {
         var toRemove = Queries.ToList();
         Queries.Clear();
+        AddQuery();
+
         foreach (var q in toRemove)
         {
             await _messageBus.PublishAsync(new DeleteQuery(q));
         }
-
-        AddQuery();
     }
 
     public async Task CloseToRight(QueryModel query)
     {
         var toRemove = Queries.Where(q => q.Order > query.Order).ToList();
         Queries.RemoveAll(toRemove.Contains);
-        foreach (var q in toRemove)
-        {
-            await _messageBus.PublishAsync(new DeleteQuery(q));
-        }
 
         if (Active != null && !Queries.Contains(Active))
         {
@@ -348,6 +347,11 @@ public class QueryState : IConsumer<QueryChanged>
 
         NormalizeOrder();
         OnStateChanged();
+
+        foreach (var q in toRemove)
+        {
+            await _messageBus.PublishAsync(new DeleteQuery(q));
+        }
     }
 
     public void DetachConnection(Guid connectionId)

@@ -26,8 +26,14 @@ public partial class QueryMessageLog
     public void RecordBegin(Guid queryId, DateTimeOffset at) =>
         Append(queryId, new QueryMessage(at, QueryMessageKind.Transaction, "BEGIN"));
 
-    public void RecordEnd(Guid queryId, bool committed, DateTimeOffset at) =>
-        Append(queryId, new QueryMessage(at, QueryMessageKind.Transaction, committed ? "COMMIT" : "ROLLBACK"));
+    /// <param name="committed">Null when a statement ended the transaction without saying which way.</param>
+    public void RecordEnd(Guid queryId, bool? committed, DateTimeOffset at) =>
+        Append(queryId, new QueryMessage(at, QueryMessageKind.Transaction, committed switch
+        {
+            true => "COMMIT",
+            false => "ROLLBACK",
+            null => "Transaction ended by the statement"
+        }));
 
     /// <param name="result">Null when the run ended without one, which is logged as completed.</param>
     public void RecordRun(Guid queryId, string sql, QueryResult? result, DateTimeOffset startedAt, TimeSpan? duration,

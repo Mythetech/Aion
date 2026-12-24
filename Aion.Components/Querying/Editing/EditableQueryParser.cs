@@ -5,7 +5,8 @@ namespace Aion.Components.Querying.Editing;
 /// <summary>
 /// The single table a query reads from, and the columns it selects (null for <c>*</c>).
 /// </summary>
-public record EditableQueryTarget(string? Schema, string Table, IReadOnlyList<string>? Columns);
+/// <param name="Name">The table's name as the query writes it, with its schema and quotes, for the server to look up.</param>
+public record EditableQueryTarget(string? Schema, string Table, IReadOnlyList<string>? Columns, string Name);
 
 public record EditableQueryParseResult(EditableQueryTarget? Target, string? Error)
 {
@@ -27,6 +28,22 @@ public static class EditableQueryParser
     private static readonly HashSet<string> RejectedKeywords = new(StringComparer.OrdinalIgnoreCase)
     {
         "JOIN", "UNION", "INTERSECT", "EXCEPT", "GROUP", "HAVING", "INTO", "WINDOW"
+    };
+
+    // SQL Server needs no semicolon before the next statement, so one of these words after a finished expression starts it.
+    private static readonly HashSet<string> StatementStarts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ALTER", "BACKUP", "BEGIN", "BREAK", "BULK", "CHECKPOINT", "CLOSE", "COMMIT", "CONTINUE", "CREATE", "DBCC", "DEALLOCATE",
+        "DECLARE", "DELETE", "DENY", "DROP", "EXEC", "EXECUTE", "GOTO", "GRANT", "IF", "INSERT", "KILL", "MERGE", "OPEN", "PRINT",
+        "RAISERROR", "READTEXT", "RECONFIGURE", "RESTORE", "RETURN", "REVERT", "REVOKE", "ROLLBACK", "SAVE", "SELECT", "SET",
+        "SHUTDOWN", "THROW", "TRUNCATE", "UPDATE", "UPDATETEXT", "USE", "WAITFOR", "WHILE", "WRITETEXT"
+    };
+
+    // An expression follows these words, so a keyword after them is a column with that name, or part of FOR UPDATE.
+    // Only words SQL Server reserves, since any other could be a column that ends the statement.
+    private static readonly HashSet<string> ExpressionStarts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "WHERE", "AND", "OR", "NOT", "BY", "IN", "IS", "LIKE", "BETWEEN", "ESCAPE", "CASE", "WHEN", "THEN", "ELSE", "FROM", "FOR", "KEY"
     };
 
     private const string SimpleSelectRequired =
@@ -100,6 +117,7 @@ public static class EditableQueryParser
 
         string? schema = null;
         var table = tokens[position].Text;
+        var name = tokens[position].Raw;
         position++;
 
         if (IsSymbol(tokens, position, "."))
@@ -111,6 +129,7 @@ public static class EditableQueryParser
             }
             schema = table;
             table = tokens[position].Text;
+            name = $"{name}.{tokens[position].Raw}";
             position++;
         }
 
@@ -133,9 +152,17 @@ public static class EditableQueryParser
             }
         }
 
+        var depth = 0;
         for (var i = position; i < tokens.Count; i++)
         {
             var token = tokens[i];
+            if (IsSymbol(tokens, i, "(")) depth++;
+            if (IsSymbol(tokens, i, ")")) depth--;
+            if (depth <= 0 && token.Kind == TokenKind.Word && StatementStarts.Contains(token.Text) && EndsExpression(tokens[i - 1]))
+            {
+                return Fail("Edit mode requires a single statement");
+            }
+
             if (token.Kind == TokenKind.Word && RejectedKeywords.Contains(token.Text))
             {
                 return Fail($"Edit mode does not support {token.Text.ToUpperInvariant()} queries");
@@ -147,8 +174,15 @@ public static class EditableQueryParser
             }
         }
 
-        return new EditableQueryParseResult(new EditableQueryTarget(schema, table, columns), null);
+        return new EditableQueryParseResult(new EditableQueryTarget(schema, table, columns, name), null);
     }
+
+    private static bool EndsExpression(Token token) => token.Kind switch
+    {
+        TokenKind.Word => !ExpressionStarts.Contains(token.Text),
+        TokenKind.Symbol => token.Text is ")" or ":",
+        _ => true
+    };
 
     private static EditableQueryParseResult Fail(string error) => new(null, error);
 
@@ -208,7 +242,12 @@ public static class EditableQueryParser
         Symbol
     }
 
-    private readonly record struct Token(TokenKind Kind, string Text);
+    private readonly record struct Token(TokenKind Kind, string Text, string Raw)
+    {
+        public Token(TokenKind kind, string text) : this(kind, text, text)
+        {
+        }
+    }
 
     private static List<Token> Tokenize(string sql)
     {
@@ -260,6 +299,7 @@ public static class EditableQueryParser
             if (c == '\'' || c == '"' || c == '`' || c == '[')
             {
                 var close = c == '[' ? ']' : c;
+                var start = i;
                 i = ReadQuoted(sql, i, c, close, out var text);
 
                 // MySQL lets a backslash escape the closing quote of '...' and "..." while other engines do
@@ -269,7 +309,7 @@ public static class EditableQueryParser
                     throw new FormatException("Edit mode does not support quoted text containing backslashes");
                 }
 
-                tokens.Add(new Token(c == '\'' ? TokenKind.String : TokenKind.QuotedIdentifier, text));
+                tokens.Add(new Token(c == '\'' ? TokenKind.String : TokenKind.QuotedIdentifier, text, sql[start..i]));
                 continue;
             }
 

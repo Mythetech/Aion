@@ -43,6 +43,7 @@
 @code {
     [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
 
+    [Parameter, EditorRequired] public QueryModel Query { get; set; } = default!;
     [Parameter, EditorRequired] public EditState EditState { get; set; } = default!;
     [Parameter, EditorRequired] public EditableQueryResult EditableResult { get; set; } = default!;
     [Parameter] public EventCallback OnApply { get; set; }
@@ -53,7 +54,9 @@
     private string? _error;
     private List<string> _statements = [];
 
-    private string Caption => _statements.Count == 1
+    private string Caption => Query.HasOpenTransaction || Query.UseTransaction
+        ? "This runs in the tab's transaction, which stays open until you commit or roll back. If a statement fails, or an UPDATE or DELETE changes anything other than exactly one row, none of the changes are kept."
+        : _statements.Count == 1
         ? "This statement runs on its own. Applying reports an error if it changes anything other than exactly one row."
         : $"These {_statements.Count} statements run in one transaction. If any fails, or an UPDATE or DELETE changes anything other than exactly one row, all of them are rolled back.";
 

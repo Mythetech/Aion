@@ -1,9 +1,11 @@
 using Aion.Components.Querying;
 using Aion.Components.Querying.Consumers;
 using Aion.Components.Querying.Events;
+using Aion.Contracts.Database;
 using Aion.Contracts.Queries;
 using Aion.Test.TestDoubles;
 using MudBlazor;
+using NSubstitute;
 using Shouldly;
 
 namespace Aion.Test.Unit.Editing;
@@ -12,7 +14,7 @@ public class QueryEditModeGuardTests
 {
     private readonly EditingFixture _fixture = new();
 
-    private QueryEditModeGuard CreateSut() => new(_fixture.Bus);
+    private QueryEditModeGuard CreateSut() => new(_fixture.ConnectionState, _fixture.Bus);
 
     private QueryModel CreateEditingQuery(string executedSql, params string[] resultColumns)
     {
@@ -154,5 +156,43 @@ public class QueryEditModeGuardTests
         await CreateSut().Consume(new QueryExecuted(query));
 
         _fixture.Published().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SameNameThatNowMeansAnotherSchemasTable_EndsEditMode()
+    {
+        _fixture.TablesByName["users"] = new TableInfo("audit", "users");
+        var query = CreateEditingQuery("SELECT * FROM users", "id", "name");
+
+        await CreateSut().Consume(new QueryExecuted(query));
+
+        query.EditMetadata.ShouldBeNull();
+        _fixture.Notifications().ShouldHaveSingleItem().Message.ShouldContain("audit.users");
+    }
+
+    [Fact]
+    public async Task NameThatCannotBeLookedUp_EndsEditMode()
+    {
+        _fixture.NameLookupError = "connection lost";
+        var query = CreateEditingQuery("SELECT * FROM users", "id", "name");
+
+        await CreateSut().Consume(new QueryExecuted(query));
+
+        query.EditMetadata.ShouldBeNull();
+        _fixture.Notifications().ShouldHaveSingleItem().Message.ShouldContain("connection lost");
+    }
+
+    [Fact]
+    public async Task Lookup_AsksTheTabsOwnSession_WhereItsSearchPathApplies()
+    {
+        var query = CreateEditingQuery("SELECT * FROM users", "id", "name");
+        query.UseTransaction = true;
+        await _fixture.ConnectionState.ExecuteQueryAsync(query, "SELECT * FROM users", CancellationToken.None);
+        query.SetResult(new QueryResult { Columns = ["id", "name"] });
+
+        await CreateSut().Consume(new QueryExecuted(query));
+
+        query.EditMetadata.ShouldNotBeNull();
+        await _fixture.Provider.DidNotReceive().ExecuteQueryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 }

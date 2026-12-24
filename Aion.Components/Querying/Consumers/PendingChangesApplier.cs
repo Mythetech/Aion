@@ -1,3 +1,4 @@
+using Aion.Components.Connections;
 using Aion.Components.Querying.Commands;
 using Aion.Components.Querying.Editing;
 using Aion.Components.Shared.Snackbar.Commands;
@@ -12,31 +13,42 @@ namespace Aion.Components.Querying.Consumers;
 /// <summary>
 /// Handles ApplyPendingChanges command - generates and executes SQL for pending edits. Success is only reported
 /// when every UPDATE and DELETE touched exactly the one row it targets, whenever the provider reports row counts.
+/// Edits run where the tab's own statements do, so an open transaction takes them in and only its Commit keeps them.
 /// </summary>
 public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
 {
     private readonly PendingChangesSqlBuilder _sqlBuilder;
+    private readonly ConnectionState _connectionState;
     private readonly IMessageBus _bus;
     private readonly ILogger<PendingChangesApplier> _logger;
 
     public PendingChangesApplier(
         PendingChangesSqlBuilder sqlBuilder,
+        ConnectionState connectionState,
         IMessageBus bus,
         ILogger<PendingChangesApplier> logger)
     {
         _sqlBuilder = sqlBuilder;
+        _connectionState = connectionState;
         _bus = bus;
         _logger = logger;
     }
 
     public async Task Consume(ApplyPendingChanges message)
     {
+        var query = message.Query;
         var editState = message.EditState;
         var editableResult = message.EditableResult;
 
         if (!editState.HasChanges)
         {
             await _bus.PublishAsync(new AddNotification("No changes to apply", Severity.Info));
+            return;
+        }
+
+        if (query.IsExecuting)
+        {
+            await _bus.PublishAsync(new AddNotification("Wait for the running statement to finish, then apply the changes.", Severity.Warning));
             return;
         }
 
@@ -67,7 +79,15 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
 
         _logger.LogInformation("Applying {Count} change(s) to {Table}", generation.StatementCount, editableResult.SourceTable);
 
-        var failure = await ExecuteAsync(plan, editableResult);
+        var statements = plan.Generation.Statements;
+        var (inTabTransaction, failure) = await _connectionState.ExecuteEditsInTransactionAsync(
+            query, editableResult.ConnectionId, editableResult.SourceDatabase, statements.Select(s => s.Sql).ToList(),
+            (index, result) => DescribeProblem(statements[index], result, editableResult));
+        if (failure == null && !inTabTransaction)
+        {
+            failure = await ExecuteAsync(plan, editableResult);
+        }
+
         if (failure != null)
         {
             _logger.LogWarning("Pending changes to {Table} were not applied: {Failure}", editableResult.SourceTable, failure);
@@ -78,9 +98,23 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
         editState.DiscardAllChanges();
 
         await _bus.PublishAsync(new AddNotification(
-            $"Applied {generation.StatementCount} change(s) successfully", Severity.Success));
+            inTabTransaction
+                ? $"Applied {generation.StatementCount} change(s) in this tab's open transaction. Commit to keep them."
+                : $"Applied {generation.StatementCount} change(s) successfully", Severity.Success));
 
-        await _bus.PublishAsync(new RunQuery());
+        await ReloadRowsAsync(query, editableResult);
+    }
+
+    private async Task ReloadRowsAsync(QueryModel query, EditableQueryResult editableResult)
+    {
+        var showsSameDatabase = query.ConnectionId == editableResult.ConnectionId && query.DatabaseName == editableResult.SourceDatabase;
+        if (query.ResultSql is not { } sql || !showsSameDatabase || EditableQueryParser.Parse(sql).Target == null)
+        {
+            await _bus.PublishAsync(new AddNotification("Run the query again to see the rows as they are now.", Severity.Info));
+            return;
+        }
+
+        await _bus.PublishAsync(new RefreshQueryResults(query, sql));
     }
 
     /// <returns>A description of what went wrong, or null when every statement succeeded.</returns>

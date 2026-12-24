@@ -15,7 +15,7 @@ public class PendingChangesSqlBuilderTests
     public static TheoryData<IStandardDatabaseCommands, DatabaseType, string, string> Engines => new()
     {
         { new PostgreSqlCommands(), DatabaseType.PostgreSQL, "public", "UPDATE \"public\".\"users\"\nSET \"name\" = '', \"note\" = NULL\nWHERE \"id\" = 1;" },
-        { new PGliteCommands(), DatabaseType.WasmPostgreSQL, "public", "UPDATE \"users\"\nSET \"name\" = '', \"note\" = NULL\nWHERE \"id\" = 1;" },
+        { new PGliteCommands(), DatabaseType.WasmPostgreSQL, "public", "UPDATE \"public\".\"users\"\nSET \"name\" = '', \"note\" = NULL\nWHERE \"id\" = 1;" },
         { new SqliteWasmCommands(), DatabaseType.WasmSQLite, "", "UPDATE \"users\"\nSET \"name\" = '', \"note\" = NULL\nWHERE \"id\" = 1;" },
         { new MySqlCommands(), DatabaseType.MySQL, "", "UPDATE `users`\nSET `name` = '', `note` = NULL\nWHERE `id` = 1;" },
         { new SqlServerCommands(), DatabaseType.SQLServer, "dbo", "UPDATE [dbo].[users]\nSET [name] = N'', [note] = NULL\nWHERE [id] = 1;" }

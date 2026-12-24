@@ -29,6 +29,20 @@
     scroll-margin-top: 48px;
 }
 
+/* Taller than its row, so it lies over the rows below instead of changing the height virtualization expects. */
+.cell-editor.multiline .cell-editor-input {
+    position: relative;
+    z-index: 1;
+    align-self: flex-start;
+    height: auto;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    resize: none;
+    white-space: pre;
+    background: var(--mud-palette-surface);
+    box-shadow: inset 0 0 0 2px var(--mud-palette-primary);
+}
+
 .cell-editor.numeric .cell-editor-input {
     text-align: right;
     font-variant-numeric: tabular-nums;

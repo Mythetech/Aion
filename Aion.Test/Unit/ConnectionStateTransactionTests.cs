@@ -20,6 +20,7 @@ public class ConnectionStateTransactionTests
     private const string DbConnectionString = "db-connection";
 
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
+    private readonly IConnectionService _connections = Substitute.For<IConnectionService>();
     private readonly IDatabaseProviderFactory _factory = Substitute.For<IDatabaseProviderFactory>();
     private readonly IDatabaseProvider _provider = Substitute.For<IDatabaseProvider, IActualQueryPlanProvider, IEstimatedQueryPlanProvider>();
     private readonly ConnectionModel _connection = new()
@@ -41,7 +42,7 @@ public class ConnectionStateTransactionTests
         _provider.BeginTransactionAsync(Arg.Any<string>()).Returns(_ => new TransactionInfo());
         _factory.GetProvider(DatabaseType.PostgreSQL).Returns(_provider);
 
-        _sut = new ConnectionState(Substitute.For<IConnectionService>(), _factory, _bus, NullLogger<ConnectionState>.Instance, new ConnectionSecretStoreFake())
+        _sut = new ConnectionState(_connections, _factory, _bus, NullLogger<ConnectionState>.Instance, new ConnectionSecretStoreFake())
         {
             Connections = [_connection]
         };
@@ -111,6 +112,24 @@ public class ConnectionStateTransactionTests
         result.Error.ShouldBe("syntax error");
         _query.HasOpenTransaction.ShouldBeTrue();
         _query.Transaction!.Value.StatementCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Run_WhenTheServerEndedTheTransaction_StopsShowingItAsOpenAndSaysSo()
+    {
+        // Arrange
+        _query.UseTransaction = true;
+        await _sut.ExecuteQueryAsync(_query, CancellationToken.None);
+        NextStatementReturns(new QueryResult { Error = "Conversion failed", TransactionEnded = true });
+
+        // Act
+        await _sut.ExecuteQueryAsync(_query, CancellationToken.None);
+
+        // Assert
+        _query.HasOpenTransaction.ShouldBeFalse();
+        await _bus.Received(1).PublishAsync(Arg.Is<TransactionFinished>(finished => !finished.IsCommitted));
+        await _bus.Received(1).PublishAsync(Arg.Is<AddNotification>(n =>
+            n.Severity == Severity.Warning && n.Message.Contains("\"Query1\" ended")));
     }
 
     private void NextStatementReturns(QueryResult result) =>
@@ -326,14 +345,19 @@ public class ConnectionStateTransactionTests
         // Arrange
         _query.IncludeActualPlan = true;
         using var cancellation = new CancellationTokenSource();
-        ActualPlans.GetActualPlanAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new QueryPlan());
+        var cancelled = false;
+        ActualPlans.GetActualPlanAsync(DbConnectionString, _query.Query, Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            cancellation.Cancel();
+            cancelled = call.ArgAt<CancellationToken>(2).IsCancellationRequested;
+            return new QueryPlan();
+        });
 
         // Act
         await _sut.ExecuteQueryAsync(_query, cancellation.Token);
 
         // Assert
-        await ActualPlans.Received(1).GetActualPlanAsync(DbConnectionString, _query.Query, cancellation.Token);
+        cancelled.ShouldBeTrue();
     }
 
     [Fact]
@@ -411,5 +435,43 @@ public class ConnectionStateTransactionTests
         _sut.SupportsActualPlan(DatabaseType.WasmSQLite).ShouldBeFalse();
         _sut.SupportsEstimatedPlan(DatabaseType.LiteDB).ShouldBeFalse();
         _sut.SupportsActualPlan(DatabaseType.LiteDB).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task RemoveConnection_RollsBackItsOpenTransactionsFirst()
+    {
+        // Arrange
+        _query.UseTransaction = true;
+        await _sut.ExecuteQueryAsync(_query, CancellationToken.None);
+        var transaction = _query.Transaction!.Value;
+
+        // Act
+        await _sut.RemoveConnection(_connection.Id);
+
+        // Assert
+        _query.HasOpenTransaction.ShouldBeFalse();
+        Received.InOrder(() =>
+        {
+            _provider.RollbackTransactionAsync(DbConnectionString, transaction.Id);
+            _connections.RemoveConnection(_connection.Id);
+        });
+        await _bus.Received(1).PublishAsync(Arg.Is<AddNotification>(n => n.Message.Contains("\"Query1\"") && n.Message.Contains("rolled back")));
+    }
+
+    [Fact]
+    public async Task RemoveConnection_LeavesTransactionsOnOtherConnectionsOpen()
+    {
+        // Arrange
+        var other = new ConnectionModel { Name = "Other", ConnectionString = "Host=other", Type = DatabaseType.PostgreSQL };
+        _sut.Connections = [_connection, other];
+        _query.UseTransaction = true;
+        await _sut.ExecuteQueryAsync(_query, CancellationToken.None);
+
+        // Act
+        await _sut.RemoveConnection(other.Id);
+
+        // Assert
+        _query.HasOpenTransaction.ShouldBeTrue();
+        await _provider.DidNotReceive().RollbackTransactionAsync(Arg.Any<string>(), Arg.Any<string>());
     }
 }

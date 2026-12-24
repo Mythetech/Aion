@@ -47,6 +47,12 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
             return;
         }
 
+        if (query.IsExecuting)
+        {
+            await _bus.PublishAsync(new AddNotification("Wait for the running statement to finish, then edit its rows.", Severity.Warning));
+            return;
+        }
+
         if (query.ConnectionId == null)
         {
             await _bus.PublishAsync(new AddNotification(
@@ -83,14 +89,16 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
             return;
         }
 
-        var parsed = EditableQueryParser.Parse(query.Query);
+        var sql = query.Query;
+        var parsed = EditableQueryParser.Parse(sql);
         if (parsed.Target == null)
         {
             await _bus.PublishAsync(new AddNotification($"{parsed.Error}.", Severity.Warning));
             return;
         }
 
-        var (schema, tableName, selectedColumns) = parsed.Target;
+        var tableName = parsed.Target.Table;
+        var selectedColumns = parsed.Target.Columns;
 
         try
         {
@@ -102,9 +110,16 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
                 return;
             }
 
-            var matchedTable = database.Tables.FirstOrDefault(t =>
-                t.Name.Equals(tableName, StringComparison.OrdinalIgnoreCase) &&
-                (string.IsNullOrEmpty(schema) || t.Schema.Equals(schema, StringComparison.OrdinalIgnoreCase)));
+            var (found, lookupError) = await _connectionState.FindTableAsync(query, parsed.Target);
+            if (lookupError != null)
+            {
+                await _bus.PublishAsync(new AddNotification(
+                    $"Failed to enable edit mode: could not check which table '{parsed.Target.Name}' is. {lookupError}", Severity.Error));
+                return;
+            }
+
+            // A view or synonym is found too, but only a table can be edited.
+            var matchedTable = found == null ? null : database.Tables.FirstOrDefault(t => t.Schema == found.Schema && t.Name == found.Name);
 
             if (matchedTable == null)
             {
@@ -155,7 +170,7 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
                 IsEditMode = true
             };
 
-            await _bus.PublishAsync(new RunQuery());
+            await _bus.PublishAsync(new RefreshQueryResults(query, sql));
 
             // Re-running the query can end edit mode again, for example when the results lack the key columns.
             if (query.EditMetadata?.IsEditMode != true)

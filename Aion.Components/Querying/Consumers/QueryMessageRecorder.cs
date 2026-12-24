@@ -36,7 +36,7 @@ public class QueryMessageRecorder :
 
     public Task Consume(TransactionFinished message)
     {
-        _log.RecordEnd(message.QueryId, message.IsCommitted, DateTimeOffset.Now);
+        _log.RecordEnd(message.QueryId, message.IsOutcomeUnknown ? null : message.IsCommitted, DateTimeOffset.Now);
         return Task.CompletedTask;
     }
 

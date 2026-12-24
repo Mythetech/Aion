@@ -19,7 +19,7 @@ public static class MySqlStatementGuard
     private static readonly HashSet<string> TransactionKeywords = new(StringComparer.OrdinalIgnoreCase)
     {
         "SELECT", "WITH", "TABLE", "VALUES", "INSERT", "UPDATE", "DELETE", "REPLACE",
-        "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "DO", "SET", "SAVEPOINT", "RELEASE", "("
+        "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "DO", "SET", "SAVEPOINT", "RELEASE"
     };
 
     private static readonly HashSet<string> TransactionControlKeywords = new(StringComparer.OrdinalIgnoreCase)
@@ -39,24 +39,29 @@ public static class MySqlStatementGuard
               "DDL and other statements commit implicitly, so their changes could not be rolled back.";
     }
 
-    public static string? GetTransactionRefusal(string query)
-    {
-        foreach (var statement in QueryPlanStatementGuard.TrimTrailingTerminators(query).Split(';'))
-        {
-            if (string.IsNullOrWhiteSpace(statement)) continue;
+    public static string? GetTransactionRefusal(string query) =>
+        GetTransactionRefusal(query, backslashEscapes: true) ?? GetTransactionRefusal(query, backslashEscapes: false);
 
-            var keyword = GetLeadingKeyword(statement);
+    private static string? GetTransactionRefusal(string query, bool backslashEscapes)
+    {
+        foreach (var statement in TransactionStatementGuard.ReadMySqlStatements(query, backslashEscapes))
+        {
+            var keyword = statement[0];
+
+            if (keyword == "ROLLBACK" && statement.Take(3).Contains("TO")) continue;
 
             if (TransactionControlKeywords.Contains(keyword))
             {
                 return "Use the Commit and Rollback buttons to end the transaction. " +
-                       $"Running {keyword.ToUpperInvariant()} directly would end it without Aion knowing.";
+                       $"Running {keyword} directly would end it without Aion knowing.";
             }
 
-            var changesAutocommit = keyword.Equals("SET", StringComparison.OrdinalIgnoreCase)
-                                    && statement.Contains("autocommit", StringComparison.OrdinalIgnoreCase);
+            // The name can be quoted, so it is looked for in the whole text.
+            var commits = keyword == "SET"
+                          && (query.Contains("autocommit", StringComparison.OrdinalIgnoreCase)
+                              || statement.Count > 1 && statement[1] is "PASSWORD" or "DEFAULT");
 
-            if (!TransactionKeywords.Contains(keyword) || changesAutocommit)
+            if (!TransactionKeywords.Contains(keyword) || commits)
             {
                 return "MySQL implicitly commits an open transaction for DDL and many other statements, so only " +
                        "SELECT, INSERT, UPDATE, DELETE, REPLACE and similar statements run inside one. " +

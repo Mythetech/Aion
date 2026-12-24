@@ -57,6 +57,7 @@
 </div>
 
 @code {
+    [Parameter, EditorRequired] public QueryModel Query { get; set; } = default!;
     [Parameter, EditorRequired] public EditState EditState { get; set; } = default!;
 
     /// <summary>
@@ -128,7 +129,7 @@
         _applying = true;
         try
         {
-            await Bus.PublishAsync(new ApplyPendingChanges(EditState, EditableResult));
+            await Bus.PublishAsync(new ApplyPendingChanges(Query, EditState, EditableResult));
         }
         finally
         {
@@ -145,6 +146,7 @@
 
         var parameters = new DialogParameters<PendingChangesSqlDialog>
         {
+            { d => d.Query, Query },
             { d => d.EditState, EditState },
             { d => d.EditableResult, EditableResult },
             { d => d.OnApply, EventCallback.Factory.Create(this, ApplyAsync) }

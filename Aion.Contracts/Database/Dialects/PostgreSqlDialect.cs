@@ -38,6 +38,14 @@ public sealed class PostgreSqlDialect : SqlDialect
         );
         """;
 
+    public override string FindTable(string name) =>
+        $"""
+        SELECT n.nspname::text AS schema_name, c.relname::text AS table_name
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.oid = pg_catalog.to_regclass({FormatString(name)});
+        """;
+
     // Npgsql reads timestamptz as UTC; without the Z the server would reinterpret it in the session time zone.
     protected override string FormatDateTime(DateTime value) =>
         value.Kind == DateTimeKind.Utc

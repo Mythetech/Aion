@@ -492,6 +492,12 @@ public class PostgreSqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDa
             throw new InvalidOperationException(TransactionNotOpenMessage);
         }
 
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            throw new InvalidOperationException(TransactionNotOpenMessage);
+        }
+
         await EnsureNotAbortedAsync(open);
 
         _activeTransactions.TryRemove(transactionId, out _);
@@ -537,8 +543,32 @@ public class PostgreSqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDa
             return new QueryResult { Error = TransactionNotOpenMessage };
         }
 
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            return new QueryResult { Error = EndedTransactionText.BeforeStatement, TransactionEnded = true };
+        }
+
+        if (TransactionStatementGuard.ForPostgreSql(query) is { } refusal)
+        {
+            return new QueryResult { Error = refusal };
+        }
+
         using var cmd = new NpgsqlCommand(query, open.Connection, open.Transaction);
-        return await ReadResultAsync(cmd, query, cancellationToken);
+        var result = await ReadResultAsync(cmd, query, cancellationToken);
+
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            result.TransactionEnded = true;
+        }
+
+        return result;
+    }
+
+    private async Task ReleaseAsync(string transactionId)
+    {
+        if (_activeTransactions.TryRemove(transactionId, out var ended)) await ended.DisposeAsync();
     }
 
     public QueryPlanTree? ParsePlan(QueryPlan plan)
@@ -551,6 +581,25 @@ public class PostgreSqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDa
 
     private sealed record OpenTransaction(NpgsqlConnection Connection, NpgsqlTransaction Transaction) : IAsyncDisposable
     {
+        public bool HasEnded => Connection.State != System.Data.ConnectionState.Open || IsCompleted;
+
+        // Npgsql doesn't expose whether a transaction is over, but its isolation level can only be read while it isn't.
+        private bool IsCompleted
+        {
+            get
+            {
+                try
+                {
+                    _ = Transaction.IsolationLevel;
+                    return false;
+                }
+                catch (InvalidOperationException)
+                {
+                    return true;
+                }
+            }
+        }
+
         public async ValueTask DisposeAsync()
         {
             await Transaction.DisposeAsync();

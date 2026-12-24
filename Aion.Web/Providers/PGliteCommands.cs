@@ -89,7 +89,7 @@ public class PGliteCommands : IStandardDatabaseCommands
     }
 
     private static string TableName(string schema, string table) =>
-        string.IsNullOrEmpty(schema) || schema == "public"
+        string.IsNullOrEmpty(schema)
             ? Dialect.QuoteIdentifier(table)
             : $"{Dialect.QuoteIdentifier(schema)}.{Dialect.QuoteIdentifier(table)}";
 }

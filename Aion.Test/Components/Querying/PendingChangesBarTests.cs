@@ -19,10 +19,12 @@ public class PendingChangesBarTests : AionBunitContext
 {
     private readonly EditingFixture _fixture = new();
     private readonly EditState _editState = new() { IsEditMode = true };
+    private readonly QueryModel _tab;
     private bool _stoppedEditing;
 
     public PendingChangesBarTests()
     {
+        _tab = _fixture.CreateTab();
         Services.AddMudServices(options => options.PopoverOptions.CheckForPopoverProvider = false);
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(_fixture.Bus);
@@ -31,6 +33,7 @@ public class PendingChangesBarTests : AionBunitContext
 
     private IRenderedComponent<PendingChangesBar> RenderBar(Aion.Contracts.Queries.Editing.EditableQueryResult? result = null) =>
         Render<PendingChangesBar>(p => p
+            .Add(x => x.Query, _tab)
             .Add(x => x.EditState, _editState)
             .Add(x => x.EditableResult, result ?? _fixture.CreateEditableResult())
             .Add(x => x.TableName, "users")
@@ -172,8 +175,8 @@ public class PendingChangesBarTests : AionBunitContext
         var provider = await ReviewSqlAsync(cut);
         var reviewed = provider.FindAll("pre.sql-statement").Select(e => e.TextContent).ToList();
 
-        var applier = new PendingChangesApplier(_fixture.CreateSqlBuilder(), _fixture.Bus, NullLogger<PendingChangesApplier>.Instance);
-        await cut.InvokeAsync(() => applier.Consume(new ApplyPendingChanges(_editState, _fixture.CreateEditableResult())));
+        var applier = new PendingChangesApplier(_fixture.CreateSqlBuilder(), _fixture.ConnectionState, _fixture.Bus, NullLogger<PendingChangesApplier>.Instance);
+        await cut.InvokeAsync(() => applier.Consume(new ApplyPendingChanges(_tab, _editState, _fixture.CreateEditableResult())));
 
         reviewed.Count.ShouldBe(2);
         reviewed.ShouldBe(_fixture.ExecutedSql);

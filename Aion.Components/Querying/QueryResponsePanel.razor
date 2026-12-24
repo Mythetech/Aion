@@ -69,7 +69,7 @@
             <MudStack Class="h-100 w-100 overflow-auto flex-shrink-1">
                 @if (queryResult.Cancelled)
                 {
-                    <MudText Typo="Typo.body2" Class="query-cancelled mud-text-secondary ma-2">The query was cancelled before it finished.</MudText>
+                    <MudText Typo="Typo.body2" Class="query-cancelled mud-text-secondary ma-2">@(queryResult.TransactionEnded ? queryResult.Error : "The query was cancelled before it finished.")</MudText>
                 }
                 else if (!queryResult.Success)
                 {
@@ -154,7 +154,8 @@
         }
         @if (GetEditState() is { } editState)
         {
-            <PendingChangesBar EditState="@editState"
+            <PendingChangesBar Query="@State.Active"
+                               EditState="@editState"
                                EditableResult="@GetEditableResult()"
                                TableName="@(State.Active.EditMetadata!.SourceTable ?? "")"
                                OnStopEditing="@ExitEditMode" />

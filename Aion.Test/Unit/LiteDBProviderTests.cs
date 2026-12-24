@@ -87,4 +87,81 @@ public sealed class LiteDBProviderTests : IDisposable
         var error = result.ErrorDetail.ShouldNotBeNull();
         (error.Line, error.Column).ShouldBe((2, 11));
     }
+
+    private int CountProducts()
+    {
+        using var db = new LiteDatabase(ConnectionString);
+        return db.GetCollection("products").Count();
+    }
+
+    private Task<QueryResult> RunInAsync(TransactionInfo transaction, string sql) =>
+        _provider.ExecuteInTransactionAsync(ConnectionString, sql, transaction.Id, CancellationToken.None);
+
+    private static async Task OnAnotherThreadAsync(Func<Task> work)
+    {
+        var done = new TaskCompletionSource();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                work().GetAwaiter().GetResult();
+                done.SetResult();
+            }
+            catch (Exception ex)
+            {
+                done.SetException(ex);
+            }
+        });
+        thread.Start();
+        await done.Task;
+    }
+
+    [Theory]
+    [InlineData("COMMIT")]
+    [InlineData("ROLLBACK")]
+    [InlineData("REBUILD")]
+    public async Task TypedTransactionEnd_IsRefusedAndTheTransactionStaysOpen(string sql)
+    {
+        var transaction = await _provider.BeginTransactionAsync(ConnectionString);
+        await RunInAsync(transaction, "INSERT INTO products VALUES {_id: 1}");
+
+        var refused = await RunInAsync(transaction, sql);
+        await RunInAsync(transaction, "INSERT INTO products VALUES {_id: 2}");
+        await _provider.RollbackTransactionAsync(ConnectionString, transaction.Id);
+
+        refused.Error.ShouldNotBeNull().ShouldContain("Commit and Rollback buttons");
+        CountProducts().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ErrorThatEndsTheTransaction_IsReported_AndLaterStatementsDoNotRun()
+    {
+        var transaction = await _provider.BeginTransactionAsync(ConnectionString);
+        await RunInAsync(transaction, "INSERT INTO products VALUES {_id: 1}");
+
+        var failed = await RunInAsync(transaction, "INSERT INTO products VALUES {_id: 1}");
+        var later = await RunInAsync(transaction, "INSERT INTO products VALUES {_id: 2}");
+        await _provider.RollbackTransactionAsync(ConnectionString, transaction.Id);
+
+        failed.TransactionEnded.ShouldBeTrue();
+        later.Error.ShouldNotBeNull();
+        CountProducts().ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("COMMIT", 1)]
+    [InlineData("ROLLBACK", 0)]
+    public async Task StatementsRunFromOtherThreads_StayInTheTransaction(string end, int expected)
+    {
+        TransactionInfo transaction = default;
+        await OnAnotherThreadAsync(async () => transaction = await _provider.BeginTransactionAsync(ConnectionString));
+
+        await OnAnotherThreadAsync(async () =>
+            (await RunInAsync(transaction, "INSERT INTO products VALUES {_id: 1}")).Error.ShouldBeNull());
+        await OnAnotherThreadAsync(() => end == "COMMIT"
+            ? _provider.CommitTransactionAsync(ConnectionString, transaction.Id)
+            : _provider.RollbackTransactionAsync(ConnectionString, transaction.Id));
+
+        CountProducts().ShouldBe(expected);
+    }
 }

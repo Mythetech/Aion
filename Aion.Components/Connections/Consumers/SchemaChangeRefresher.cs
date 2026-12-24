@@ -46,7 +46,7 @@ public class SchemaChangeRefresher : IConsumer<QueryExecuted>, IConsumer<Transac
     public async Task Consume(TransactionFinished message)
     {
         // Taken either way, so a rolled back transaction's changes are forgotten.
-        if (_pending.Take(message.Transaction.Id) is { } pending && message.IsCommitted)
+        if (_pending.Take(message.Transaction.Id) is { } pending && (message.IsCommitted || message.IsOutcomeUnknown))
         {
             await RefreshAsync(pending);
         }

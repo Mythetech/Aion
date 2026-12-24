@@ -14,6 +14,7 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
     IDatabaseViewProvider
 {
     private const string TransactionNotOpenMessage = "This transaction is no longer open. Roll back to clear it.";
+    private const int TransactionCountChangedErrorNumber = 266;
     private const string ShowplanColumnName = "Microsoft SQL Server 2005 XML Showplan";
 
     private readonly ILogger<SqlServerProvider> _logger;
@@ -530,11 +531,22 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
 
     public async Task CommitTransactionAsync(string connectionString, string transactionId)
     {
-        if (!_activeTransactions.TryRemove(transactionId, out var open))
+        if (!_activeTransactions.TryGetValue(transactionId, out var open))
         {
             throw new InvalidOperationException(TransactionNotOpenMessage);
         }
 
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            throw new InvalidOperationException(TransactionNotOpenMessage);
+        }
+
+        // A nested BEGIN TRANSACTION left open would absorb the commit, and closing the session would then lose the work.
+        await ExecuteNonQueryAsync(open.Connection, open.Transaction, "WHILE @@TRANCOUNT > 1 COMMIT TRANSACTION", CancellationToken.None);
+
+        // Released only now, because closing the session after a step that failed would roll everything back.
+        _activeTransactions.TryRemove(transactionId, out _);
         await using (open)
         {
             await open.Transaction.CommitAsync();
@@ -559,6 +571,17 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
             return new QueryResult { Error = TransactionNotOpenMessage };
         }
 
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            return new QueryResult { Error = EndedTransactionText.BeforeStatement, TransactionEnded = true };
+        }
+
+        if (TransactionStatementGuard.ForSqlServer(query) is { } refusal)
+        {
+            return new QueryResult { Error = refusal };
+        }
+
         var result = new QueryResult();
 
         try
@@ -568,15 +591,37 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
 
             // Grid edits apply multi-row changes in a transaction and check each statement changed exactly one row.
             await ReadResultAsync(reader, result, cancellationToken);
-
-            return result;
+        }
+        catch (OperationCanceledException) when (open.HasEnded)
+        {
+            result.Error = EndedTransactionText.Cancelled;
+            result.Cancelled = true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            result.SetError(SqlServerErrors.ToQueryError(ex, query));
-            return result;
+            result.SetError(SqlServerErrors.ToQueryError(ex, query, open.HasEnded ? $"{ex.Message} {DescribeEnd(ex)}" : null));
         }
+
+        // SqlClient runs a command whose transaction has ended without one, where it commits on its own.
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            result.TransactionEnded = true;
+        }
+
+        return result;
     }
+
+    private async Task ReleaseAsync(string transactionId)
+    {
+        if (_activeTransactions.TryRemove(transactionId, out var ended)) await ended.DisposeAsync();
+    }
+
+    // A changed transaction count means the statement ended the transaction itself, by a commit as easily as a rollback.
+    private static string DescribeEnd(Exception exception) =>
+        exception is SqlException sql && sql.Errors.Cast<SqlError>().Any(error => error.Number == TransactionCountChangedErrorNumber)
+            ? EndedTransactionText.ByStatement
+            : EndedTransactionText.RolledBack("SQL Server");
 
     /// <summary>
     /// Reads the first result set into <paramref name="result"/>, then steps through the rest of the batch.
@@ -601,6 +646,8 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
 
     private sealed record OpenTransaction(SqlConnection Connection, SqlTransaction Transaction) : IAsyncDisposable
     {
+        public bool HasEnded => Transaction.Connection == null || Connection.State != ConnectionState.Open;
+
         public async ValueTask DisposeAsync()
         {
             await Transaction.DisposeAsync();

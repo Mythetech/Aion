@@ -428,4 +428,55 @@ public class QueryResultTableEditingTests : AionBunitContext
         Edits.HasChanges.ShouldBeFalse();
         Editor(cut).GetAttribute("aria-invalid").ShouldBe("true");
     }
+
+    private static IElement MultilineEditor(IRenderedComponent<QueryResultTable> cut) => cut.Find("textarea.cell-editor-input");
+
+    private async Task<IRenderedComponent<QueryResultTable>> EditTwoLinesAsync()
+    {
+        _result.Rows[0]["name"] = "one\r\ntwo";
+        var cut = Render();
+        await ClickCellAsync(cut, 0, "name");
+        return cut;
+    }
+
+    [Fact]
+    public async Task ValueWithLineBreaks_OpensAnEditorThatKeepsThem()
+    {
+        var cut = await EditTwoLinesAsync();
+
+        MultilineEditor(cut).GetAttribute("value")!.ReplaceLineEndings("\n").ShouldBe("one\ntwo");
+        cut.FindAll("input.cell-editor-input").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ValueWithLineBreaks_LeftAsItWas_RecordsNoChange()
+    {
+        var cut = await EditTwoLinesAsync();
+
+        await MultilineEditor(cut).InputAsync(new ChangeEventArgs { Value = "one\ntwo" });
+        await MultilineEditor(cut).BlurAsync(new FocusEventArgs());
+
+        Edits.HasChanges.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task EditingAValueWithLineBreaks_KeepsThem()
+    {
+        var cut = await EditTwoLinesAsync();
+
+        await MultilineEditor(cut).InputAsync(new ChangeEventArgs { Value = "one\n2" });
+        await MultilineEditor(cut).KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        PendingValue(0, "name").ShouldBe("one\r\n2");
+    }
+
+    [Fact]
+    public async Task ShiftEnterInAValueWithLineBreaks_AddsALineInsteadOfCommitting()
+    {
+        var cut = await EditTwoLinesAsync();
+
+        await MultilineEditor(cut).KeyDownAsync(new KeyboardEventArgs { Key = "Enter", ShiftKey = true });
+
+        cut.FindAll("textarea.cell-editor-input").ShouldHaveSingleItem();
+    }
 }

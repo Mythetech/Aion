@@ -34,9 +34,9 @@ public record DeleteSelectedRows(List<int> RowIndices);
 public record UpdateCell(int RowIndex, string Column, object? NewValue);
 
 /// <summary>
-/// Apply all pending changes to the database.
+/// Apply all pending changes to the database, in the tab's own transaction when it has one.
 /// </summary>
-public record ApplyPendingChanges(EditState EditState, EditableQueryResult EditableResult);
+public record ApplyPendingChanges(QueryModel Query, EditState EditState, EditableQueryResult EditableResult);
 
 /// <summary>
 /// Discard all pending changes.
