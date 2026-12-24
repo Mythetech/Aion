@@ -5,22 +5,41 @@
 
 @* A right-click stops here, short of the row's menu, so the browser's own menu can cut and paste the text. *@
 <span id="@_id"
-      class="cell-editor @(IsNumeric ? "numeric" : null) @(_invalid ? "invalid" : null)"
+      class="cell-editor @(IsNumeric ? "numeric" : null) @(IsMultiline ? "multiline" : null) @(_invalid ? "invalid" : null)"
       @oncontextmenu:stopPropagation="true">
-    <input @ref="_input"
-           type="text"
-           size="1"
-           class="cell-editor-input"
-           value="@(Session.Text ?? "")"
-           placeholder="@Placeholder"
-           aria-label="@($"Edit {ColumnName}")"
-           aria-invalid="@(_invalid ? "true" : null)"
-           title="@(_invalid ? $"{ColumnName} needs a value" : null)"
-           spellcheck="false"
-           autocomplete="off"
-           @oninput="OnInput"
-           @onkeydown="OnKeyDownAsync"
-           @onblur="OnBlurAsync" />
+    @if (IsMultiline)
+    {
+        <textarea @ref="_input"
+                  rows="@Math.Min(Session.LineCount, MaxShownLines)"
+                  class="cell-editor-input"
+                  value="@(Session.Text ?? "")"
+                  placeholder="@Placeholder"
+                  aria-label="@($"Edit {ColumnName}")"
+                  aria-invalid="@(_invalid ? "true" : null)"
+                  title="@(_invalid ? $"{ColumnName} needs a value" : "Shift+Enter adds a line")"
+                  spellcheck="false"
+                  autocomplete="off"
+                  @oninput="OnInput"
+                  @onkeydown="OnKeyDownAsync"
+                  @onblur="OnBlurAsync"></textarea>
+    }
+    else
+    {
+        <input @ref="_input"
+               type="text"
+               size="1"
+               class="cell-editor-input"
+               value="@(Session.Text ?? "")"
+               placeholder="@Placeholder"
+               aria-label="@($"Edit {ColumnName}")"
+               aria-invalid="@(_invalid ? "true" : null)"
+               title="@(_invalid ? $"{ColumnName} needs a value" : null)"
+               spellcheck="false"
+               autocomplete="off"
+               @oninput="OnInput"
+               @onkeydown="OnKeyDownAsync"
+               @onblur="OnBlurAsync" />
+    }
     @if (Session.Rules.IsNullable)
     {
         @* Pressing the button would otherwise take focus from the input, and the blur would commit first. *@
@@ -50,6 +69,10 @@
     private bool _invalid;
     private bool _closed;
 
+    private const int MaxShownLines = 8;
+
+    private bool IsMultiline => Session.LineCount > 1;
+
     private string? NullShortcut => Keys.Describe(Keys.SetNull);
 
     private string? Placeholder => Session.ShowsNull
@@ -72,10 +95,12 @@
     {
         if (firstRender)
         {
-            // Tab would move focus out of the grid, and Ctrl/Cmd+0 would reset the browser's zoom.
+            // Tab would move focus out of the grid, Enter would add a line before it commits, and Ctrl/Cmd+0 would
+            // reset the browser's zoom.
             await KeyInterceptor.SubscribeAsync(_id,
                 new KeyInterceptorOptions("cell-editor-input",
                     new KeyOptions("Tab", preventDown: "key+none|key+shift"),
+                    new KeyOptions("Enter", preventDown: "key+none"),
                     new KeyOptions("0", preventDown: "key+ctrl|key+meta")),
                 keyDown: (Func<KeyboardEventArgs, Task>?)null);
         }
@@ -103,6 +128,8 @@
     {
         switch (e.Key)
         {
+            case "Enter" when IsMultiline && e.ShiftKey:
+                break;
             case "Enter":
                 await CommitAsync(e.ShiftKey ? CellEditMove.Up : CellEditMove.Down);
                 break;

@@ -104,4 +104,20 @@ public class CellEditTextTests
 
         CellEditText.Resolve("false", "true", rules: text).ShouldBe("false");
     }
+
+    [Theory]
+    [InlineData("one\r\ntwo", "one\ntwo")]
+    [InlineData("one\rtwo", "one\ntwo")]
+    public void Resolve_OnlyTheLineEndingsDiffer_KeepsTheOriginalValue(string original, string fromTextArea)
+    {
+        CellEditText.Resolve(fromTextArea, original).ShouldBeSameAs(original);
+    }
+
+    [Theory]
+    [InlineData("one\r\ntwo", "one\r\n2\r\nthree")]
+    [InlineData("one\ntwo", "one\n2\nthree")]
+    public void Resolve_EditedLines_KeepTheOriginalsLineEndings(string original, string expected)
+    {
+        CellEditText.Resolve("one\n2\nthree", original).ShouldBe(expected);
+    }
 }

@@ -28,7 +28,8 @@ public static class CellEditText
 
     /// <summary>
     /// The value a committed edit stores. Text that still reads as the original keeps the original value, so
-    /// opening an editor and leaving it, or retyping the same number, never records a change. In a flag column
+    /// opening an editor and leaving it, or retyping the same number, never records a change. Edited lines keep the
+    /// original's line endings. In a flag column
     /// the words true and false become a boolean, which each engine's dialect writes as its own literal; MySQL
     /// keeps BOOLEAN as tinyint(1) and refuses the text 'false' there.
     /// </summary>
@@ -44,6 +45,30 @@ public static class CellEditText
             return original;
         }
 
-        return rules is { IsBoolean: true } && bool.TryParse(text, out var flag) ? flag : text;
+        if (rules is { IsBoolean: true } && bool.TryParse(text, out var flag))
+        {
+            return flag;
+        }
+
+        return original is string value ? RestoreLineEndings(text, value) : text;
+    }
+
+    /// <summary>
+    /// The text with every line ending as \n, which is what a browser's text box turns them into.
+    /// </summary>
+    public static string WithPlainLineBreaks(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    private static string RestoreLineEndings(string text, string original)
+    {
+        var lines = WithPlainLineBreaks(text);
+        if (lines == WithPlainLineBreaks(original))
+        {
+            return original;
+        }
+
+        var first = original.IndexOfAny(['\r', '\n']);
+        return first < 0 || original[first] == '\n'
+            ? text
+            : lines.Replace("\n", original.AsSpan(first).StartsWith("\r\n") ? "\r\n" : "\r");
     }
 }

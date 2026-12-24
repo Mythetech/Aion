@@ -28,6 +28,7 @@ public sealed class CellEditSession
         Text = text;
         Rules = rules;
         SelectOnOpen = selectOnOpen;
+        LineCount = CellEditText.WithPlainLineBreaks(text ?? "").Count(c => c == '\n') + 1;
     }
 
     public int RowIndex { get; }
@@ -41,6 +42,12 @@ public sealed class CellEditSession
     /// character keeps the caret after it instead.
     /// </summary>
     public bool SelectOnOpen { get; }
+
+    /// <summary>
+    /// How many lines the text had when the editor opened. More than one needs an editor that can hold line breaks,
+    /// since a single-line input drops them.
+    /// </summary>
+    public int LineCount { get; }
 
     public string? Text { get; private set; }
 
