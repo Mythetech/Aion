@@ -30,10 +30,9 @@ public static class CellEditText
 
     /// <summary>
     /// The value a committed edit stores. Text that still reads as the original keeps the original value, so
-    /// opening an editor and leaving it, or retyping the same number, never records a change. Edited lines keep the
-    /// original's line endings. In a flag column
-    /// the words true and false become a boolean, which each engine's dialect writes as its own literal; MySQL
-    /// keeps BOOLEAN as tinyint(1) and refuses the text 'false' there. A typed date becomes a date for the same reason.
+    /// opening an editor and leaving it, or retyping the same number, never records a change. Typed flags and dates
+    /// become real values, which each engine's dialect writes as its own literal, and edited lines keep the
+    /// original's line endings.
     /// </summary>
     public static object? Resolve(string? text, object? original, string? columnType = null, EditableColumn? rules = null)
     {
@@ -54,11 +53,15 @@ public static class CellEditText
 
         if (EditedDate.Read(text, original, rules?.DateFamily) is { } date)
         {
-            return date.Equals(original) ? original : date;
+            return IsSameDate(date, original) ? original : date;
         }
 
         return original is string value ? RestoreLineEndings(text, value) : text;
     }
+
+    // Two offsets can name the same moment, and a column that stores the offset tells them apart.
+    private static bool IsSameDate(object date, object? original) =>
+        date is DateTimeOffset edited && original is DateTimeOffset stored ? edited.EqualsExact(stored) : date.Equals(original);
 
     /// <summary>
     /// The text with every line ending as \n, which is what a browser's text box turns them into.

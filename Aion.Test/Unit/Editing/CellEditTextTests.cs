@@ -205,4 +205,14 @@ public class CellEditTextTests
         ResolveNew("2024-03-04", "DATETIME", DatabaseType.SQLite).ShouldBe("2024-03-04");
         ResolveNew("2024-03-04", "text", DatabaseType.PostgreSQL).ShouldBe("2024-03-04");
     }
+
+    [Fact]
+    public void Resolve_AnOffsetChangedToTheSameInstant_IsAnEdit()
+    {
+        var original = new DateTimeOffset(2024, 3, 4, 10, 0, 0, TimeSpan.Zero);
+
+        var edited = CellEditText.Resolve("2024-03-04 12:00:00 +02:00", original).ShouldBeOfType<DateTimeOffset>();
+
+        edited.Offset.ShouldBe(TimeSpan.FromHours(2));
+    }
 }
