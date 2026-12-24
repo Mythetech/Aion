@@ -21,6 +21,17 @@ public class InBrowserCommandsTests
     }
 
     [Fact]
+    public async Task PGlite_Edits_NameThePublicSchema_WhichMayNotComeFirstOnTheSearchPath()
+    {
+        var commands = new PGliteCommands();
+        ColumnValue[] id = [new("id", 1)];
+
+        (await commands.GenerateUpdateScript("shop", "public", "users", [new("name", "x")], id)).ShouldStartWith("UPDATE \"public\".\"users\"");
+        (await commands.GenerateDeleteScript("shop", "public", "users", id)).ShouldStartWith("DELETE FROM \"public\".\"users\"");
+        (await commands.GenerateInsertScript("shop", "public", "users", id)).ShouldStartWith("INSERT INTO \"public\".\"users\"");
+    }
+
+    [Fact]
     public async Task PGlite_CreateTable_EscapesQuotesInNames()
     {
         var sql = await new PGliteCommands().GenerateCreateTableScript("shop", "", "my \"table\"", Columns);

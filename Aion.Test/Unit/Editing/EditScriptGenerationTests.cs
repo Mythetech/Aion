@@ -16,7 +16,7 @@ public class EditScriptGenerationTests
     public static TheoryData<IStandardDatabaseCommands, string, string> UpdateScripts => new()
     {
         { new PostgreSqlCommands(), "public", "UPDATE \"public\".\"users\"\nSET \"name\" = 'O''Brien''s Hub'\nWHERE \"id\" = 5;" },
-        { new PGliteCommands(), "public", "UPDATE \"users\"\nSET \"name\" = 'O''Brien''s Hub'\nWHERE \"id\" = 5;" },
+        { new PGliteCommands(), "public", "UPDATE \"public\".\"users\"\nSET \"name\" = 'O''Brien''s Hub'\nWHERE \"id\" = 5;" },
         { new SqliteWasmCommands(), "", "UPDATE \"users\"\nSET \"name\" = 'O''Brien''s Hub'\nWHERE \"id\" = 5;" },
         { new MySqlCommands(), "", "UPDATE `users`\nSET `name` = 'O''Brien''s Hub'\nWHERE `id` = 5;" },
         { new SqlServerCommands(), "dbo", "UPDATE [dbo].[users]\nSET [name] = N'O''Brien''s Hub'\nWHERE [id] = 5;" },
@@ -34,7 +34,7 @@ public class EditScriptGenerationTests
     public static TheoryData<IStandardDatabaseCommands, string, string> DeleteScripts => new()
     {
         { new PostgreSqlCommands(), "public", "DELETE FROM \"public\".\"users\"\nWHERE \"id\" = 5;" },
-        { new PGliteCommands(), "public", "DELETE FROM \"users\"\nWHERE \"id\" = 5;" },
+        { new PGliteCommands(), "public", "DELETE FROM \"public\".\"users\"\nWHERE \"id\" = 5;" },
         { new SqliteWasmCommands(), "", "DELETE FROM \"users\"\nWHERE \"id\" = 5;" },
         { new MySqlCommands(), "", "DELETE FROM `users`\nWHERE `id` = 5;" },
         { new SqlServerCommands(), "dbo", "DELETE FROM [dbo].[users]\nWHERE [id] = 5;" },
