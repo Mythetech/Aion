@@ -2,6 +2,7 @@ using Aion.Components.Connections;
 using Aion.Components.Querying;
 using Aion.Components.Querying.Commands;
 using Aion.Components.Querying.Consumers;
+using Aion.Components.Querying.Editing;
 using Aion.Components.Shared.Snackbar.Commands;
 using Aion.Contracts.Connections;
 using Aion.Contracts.Database;
@@ -16,7 +17,7 @@ using Shouldly;
 namespace Aion.Test.Integration;
 
 /// <summary>
-/// Grid edits against a real server: which table they go to.
+/// Grid edits against a real server: which table they go to, and whether the server stores the value that was typed.
 /// </summary>
 public abstract class GridEditTestBase(IDatabaseProvider provider, string connectionString, string databaseName)
 {
@@ -54,10 +55,28 @@ public abstract class GridEditTestBase(IDatabaseProvider provider, string connec
             ? $"{source.SourceSchema}.{source.SourceTable}"
             : bus.ReceivedCalls().Select(call => call.GetArguments()[0]).OfType<AddNotification>().Last().Message;
     }
+
+    /// <summary>
+    /// Types a value over the one cell of a new row, stores it as a grid edit does, and returns what the server then holds.
+    /// </summary>
+    protected async Task<object?> StoreEditAsync(string columnType, string initialSql, string typed, string readBack)
+    {
+        await RunAsync($"CREATE TABLE {Table} (id INT PRIMARY KEY, v {columnType})");
+        await RunAsync($"INSERT INTO {Table} (id, v) VALUES (1, {initialSql})");
+        var shown = await provider.ExecuteQueryAsync(connectionString, $"SELECT v FROM {Table}", CancellationToken.None);
+        var rules = EditableColumn.For("v", [new ColumnInfo { Name = "v", DataType = columnType, IsNullable = true }], provider.DatabaseType);
+
+        var value = CellEditText.Resolve(typed, shown.Rows[0]["v"], shown.ColumnType(0), rules);
+        await RunAsync(await provider.Commands.GenerateUpdateScript(databaseName, "", Table, [new ColumnValue("v", value)], [new ColumnValue("id", 1)]));
+
+        var stored = await provider.ExecuteQueryAsync(connectionString, $"SELECT {readBack} AS v FROM {Table}", CancellationToken.None);
+        stored.Error.ShouldBeNull();
+        return stored.Rows[0]["v"];
+    }
 }
 
 public class SqlServerGridEditTests(SqlServerContainerFixture server)
-    : GridEditTestBase(new SqlServerProvider(NullLogger<SqlServerProvider>.Instance), server.ConnectionString, "master"),
+    : GridEditTestBase(new SqlServerProvider(NullLogger<SqlServerProvider>.Instance), server.ConnectionString + ";Current Language=British", "master"),
         IClassFixture<SqlServerContainerFixture>
 {
     private async Task CreateInArchiveAsync()
@@ -84,10 +103,18 @@ public class SqlServerGridEditTests(SqlServerContainerFixture server)
 
         (await EnterEditModeAsync($"SELECT * FROM {Table}")).ShouldContain("not found");
     }
+
+    [Theory]
+    [InlineData("'2024-12-31T08:30:00'")]
+    [InlineData("NULL")]
+    public async Task EditedDateTime_IsStoredAsTyped_InALanguageThatPutsTheDayFirst(string initial)
+    {
+        (await StoreEditAsync("datetime", initial, "2024-03-04 09:15:00", "CONVERT(varchar(30), v, 126)")).ShouldBe("2024-03-04T09:15:00");
+    }
 }
 
 public class PostgreSqlGridEditTests(PostgreSqlContainerFixture server)
-    : GridEditTestBase(new PostgreSqlProvider(), server.ConnectionString, "postgres"),
+    : GridEditTestBase(new PostgreSqlProvider(), server.ConnectionString + ";Timezone=America/New_York", "postgres"),
         IClassFixture<PostgreSqlContainerFixture>
 {
     private async Task CreateInArchiveAsync()
@@ -125,4 +152,26 @@ public class PostgreSqlGridEditTests(PostgreSqlContainerFixture server)
         (await EnterEditModeAsync($"SELECT * FROM {upper}")).ShouldBe($"public.{Table}");
         (await EnterEditModeAsync($"SELECT * FROM \"{upper}\"")).ShouldBe($"public.{upper}");
     }
+
+    [Theory]
+    [InlineData("'2024-12-31T08:30:00Z'")]
+    [InlineData("NULL")]
+    public async Task EditedTimestampWithTimeZone_IsStoredAsTyped_WhateverTheSessionTimeZone(string initial)
+    {
+        (await StoreEditAsync("timestamp with time zone", initial, "2024-03-04 09:15:00", "to_char(v AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"))
+            .ShouldBe("2024-03-04 09:15:00");
+    }
+}
+
+public class MySqlGridEditTests(MySqlContainerFixture server)
+    : GridEditTestBase(new MySqlProvider(NullLogger<MySqlProvider>.Instance), server.ConnectionString, "test"),
+        IClassFixture<MySqlContainerFixture>
+{
+    [Fact]
+    public async Task EditedDateTime_IsStoredAsTyped() =>
+        (await StoreEditAsync("datetime", "'2024-12-31 08:30:00'", "2024-03-04 09:15:00", "CAST(v AS CHAR)")).ShouldBe("2024-03-04 09:15:00");
+
+    [Fact]
+    public async Task EditedTimeOfMoreThanADay_IsStoredAsTyped() =>
+        (await StoreEditAsync("time", "'26:00:00'", "1.03:00:00", "CAST(v AS CHAR)")).ShouldBe("27:00:00");
 }

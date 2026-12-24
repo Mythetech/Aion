@@ -17,7 +17,11 @@ namespace Aion.Components.Querying.Editing;
 /// Whether the column holds flags, whatever the engine calls the type, so the words true and false typed into it
 /// are written as a boolean rather than as text.
 /// </param>
-public sealed record EditableColumn(bool IsEditable, bool IsNullable, bool AcceptsEmptyText, string? ReadOnlyReason, bool IsBoolean = false)
+/// <param name="DateFamily">
+/// The kind of date the column holds, or null when it holds none. SQLite's date columns hold text, so they have none.
+/// </param>
+public sealed record EditableColumn(bool IsEditable, bool IsNullable, bool AcceptsEmptyText, string? ReadOnlyReason, bool IsBoolean = false,
+    ColumnTypeFamily? DateFamily = null)
 {
     private static readonly string[] TextTypeMarkers = ["char", "text", "clob", "string", "sysname"];
 
@@ -45,8 +49,11 @@ public sealed record EditableColumn(bool IsEditable, bool IsNullable, bool Accep
             return ReadOnly("The database computes this column's values");
         }
 
-        var isBoolean = ColumnTypeShape.Of(info, engine).Family == ColumnTypeFamily.Boolean;
-        return new EditableColumn(true, info.IsNullable, IsTextType(info.DataType), null, isBoolean);
+        var family = ColumnTypeShape.Of(info, engine).Family;
+        var holdsDates = family is ColumnTypeFamily.Date or ColumnTypeFamily.DateTime or ColumnTypeFamily.DateTimeOffset
+                         && engine is not (DatabaseType.SQLite or DatabaseType.WasmSQLite);
+        return new EditableColumn(true, info.IsNullable, IsTextType(info.DataType), null, family == ColumnTypeFamily.Boolean,
+            holdsDates ? family : null);
     }
 
     // An untyped column, as SQLite allows, stores whatever it is given, empty text included. Only the name before

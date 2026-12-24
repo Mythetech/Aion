@@ -16,6 +16,8 @@ public static class CellEditText
     {
         null or DBNull => null,
         string text => text,
+        DateTime { Kind: DateTimeKind.Utc } utc
+            => ResultValueFormatter.Display(new DateTimeOffset(utc), columnType, CultureInfo.InvariantCulture),
         bool or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan
             => ResultValueFormatter.Display(value, columnType, CultureInfo.InvariantCulture),
         _ => ResultValueFormatter.Full(value, CultureInfo.InvariantCulture)
@@ -31,7 +33,7 @@ public static class CellEditText
     /// opening an editor and leaving it, or retyping the same number, never records a change. Edited lines keep the
     /// original's line endings. In a flag column
     /// the words true and false become a boolean, which each engine's dialect writes as its own literal; MySQL
-    /// keeps BOOLEAN as tinyint(1) and refuses the text 'false' there.
+    /// keeps BOOLEAN as tinyint(1) and refuses the text 'false' there. A typed date becomes a date for the same reason.
     /// </summary>
     public static object? Resolve(string? text, object? original, string? columnType = null, EditableColumn? rules = null)
     {
@@ -48,6 +50,11 @@ public static class CellEditText
         if (rules is { IsBoolean: true } && bool.TryParse(text, out var flag))
         {
             return flag;
+        }
+
+        if (EditedDate.Read(text, original, rules?.DateFamily) is { } date)
+        {
+            return date.Equals(original) ? original : date;
         }
 
         return original is string value ? RestoreLineEndings(text, value) : text;
