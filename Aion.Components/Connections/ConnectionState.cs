@@ -999,6 +999,13 @@ public class ConnectionState
         var connection = Connections.FirstOrDefault(c => c.Id == id);
         if (connection == null) return;
 
+        // Once the connection is gone its tabs offer no way to end them, and they would keep their locks.
+        foreach (var session in _openTransactions.Values.Where(session => session.ConnectionId == id).ToList())
+        {
+            await RollbackTransactionAsync(session.Query,
+                $"The open transaction in \"{session.Query.Name}\" was rolled back because its connection was deleted.");
+        }
+
         Connections.Remove(connection);
         await _connectionService.RemoveConnection(id);
         await ForgetPasswordAsync(connection);

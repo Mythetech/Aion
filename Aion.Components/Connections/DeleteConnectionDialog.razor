@@ -3,6 +3,10 @@
 <MudDialog Class="aion-transparent-dialog">
     <DialogContent>
         <MudText>@Message</MudText>
+        @if (OpenTransactionWarning is { } warning)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@warning</MudAlert>
+        }
         @if (_error is not null)
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
@@ -29,6 +33,13 @@
     private string Message => DeletesDatabase
         ? $"Delete \"{ConnectionName}\" and its in-browser database? All of its tables and data are removed from this browser, and query tabs that use it stay open without a connection. This cannot be undone."
         : $"Are you sure you want to delete \"{ConnectionName}\"? This cannot be undone.";
+
+    private string? OpenTransactionWarning => ConnectionState.CountOpenTransactions(ConnectionId) switch
+    {
+        0 => null,
+        1 => "A query tab has an open transaction on this connection. It will be rolled back, and its changes will be lost.",
+        var count => $"{count} query tabs have an open transaction on this connection. They will be rolled back, and their changes will be lost."
+    };
 
     private async Task Delete()
     {

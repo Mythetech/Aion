@@ -95,12 +95,7 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
     {
         // Arrange
         await BeginWithTwoRowsAsync();
-        var factory = Substitute.For<IDatabaseProviderFactory>();
-        factory.GetProvider(Provider.DatabaseType).Returns(Provider);
-        var connection = new ConnectionModel { Name = "test", ConnectionString = ConnectionString, Type = Provider.DatabaseType };
-        var state = new ConnectionState(Substitute.For<IConnectionService>(), factory, Substitute.For<IMessageBus>(),
-            NullLogger<ConnectionState>.Instance, new ConnectionSecretStoreFake()) { Connections = [connection] };
-        var tab = new QueryModel { ConnectionId = connection.Id, DatabaseName = DatabaseName, UseTransaction = true };
+        var (state, tab) = OpenTab();
         (await state.ExecuteQueryAsync(tab, $"INSERT INTO {Table} (id, name) VALUES (3, 'typed')", CancellationToken.None)).Error.ShouldBeNull();
 
         // Act
@@ -113,5 +108,34 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
         failed.ShouldNotBeNull().ShouldEndWith("None of the changes were kept, and the transaction is still open.");
         (await state.CommitTransactionAsync(tab)).ShouldBeTrue();
         (await RunAsync($"SELECT name FROM {Table} ORDER BY id")).Rows.Select(row => row["name"]).ShouldBe(["edited", "two", "typed"]);
+    }
+
+    [Fact]
+    public async Task DeletingTheConnection_RollsBackItsTransactionAndFreesItsLocks()
+    {
+        // Arrange
+        await BeginWithTwoRowsAsync();
+        var (state, tab) = OpenTab();
+        (await state.ExecuteQueryAsync(tab, $"DELETE FROM {Table} WHERE id = 1", CancellationToken.None)).Error.ShouldBeNull();
+
+        // Act
+        await state.RemoveConnection(tab.ConnectionId!.Value);
+
+        // Assert
+        tab.HasOpenTransaction.ShouldBeFalse();
+        using var lockTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var update = await Provider.ExecuteQueryAsync(ConnectionString, $"UPDATE {Table} SET name = 'free' WHERE id = 1", lockTimeout.Token);
+        update.Error.ShouldBeNull();
+        update.RowsAffected.ShouldBe(1);
+    }
+
+    private (ConnectionState State, QueryModel Tab) OpenTab()
+    {
+        var factory = Substitute.For<IDatabaseProviderFactory>();
+        factory.GetProvider(Provider.DatabaseType).Returns(Provider);
+        var connection = new ConnectionModel { Name = "test", ConnectionString = ConnectionString, Type = Provider.DatabaseType };
+        var state = new ConnectionState(Substitute.For<IConnectionService>(), factory, Substitute.For<IMessageBus>(),
+            NullLogger<ConnectionState>.Instance, new ConnectionSecretStoreFake()) { Connections = [connection] };
+        return (state, new QueryModel { ConnectionId = connection.Id, DatabaseName = DatabaseName, UseTransaction = true });
     }
 }

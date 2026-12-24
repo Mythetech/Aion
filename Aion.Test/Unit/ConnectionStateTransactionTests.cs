@@ -20,6 +20,7 @@ public class ConnectionStateTransactionTests
     private const string DbConnectionString = "db-connection";
 
     private readonly IMessageBus _bus = Substitute.For<IMessageBus>();
+    private readonly IConnectionService _connections = Substitute.For<IConnectionService>();
     private readonly IDatabaseProviderFactory _factory = Substitute.For<IDatabaseProviderFactory>();
     private readonly IDatabaseProvider _provider = Substitute.For<IDatabaseProvider, IActualQueryPlanProvider, IEstimatedQueryPlanProvider>();
     private readonly ConnectionModel _connection = new()
@@ -41,7 +42,7 @@ public class ConnectionStateTransactionTests
         _provider.BeginTransactionAsync(Arg.Any<string>()).Returns(_ => new TransactionInfo());
         _factory.GetProvider(DatabaseType.PostgreSQL).Returns(_provider);
 
-        _sut = new ConnectionState(Substitute.For<IConnectionService>(), _factory, _bus, NullLogger<ConnectionState>.Instance, new ConnectionSecretStoreFake())
+        _sut = new ConnectionState(_connections, _factory, _bus, NullLogger<ConnectionState>.Instance, new ConnectionSecretStoreFake())
         {
             Connections = [_connection]
         };
@@ -429,5 +430,43 @@ public class ConnectionStateTransactionTests
         _sut.SupportsActualPlan(DatabaseType.WasmSQLite).ShouldBeFalse();
         _sut.SupportsEstimatedPlan(DatabaseType.LiteDB).ShouldBeFalse();
         _sut.SupportsActualPlan(DatabaseType.LiteDB).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task RemoveConnection_RollsBackItsOpenTransactionsFirst()
+    {
+        // Arrange
+        _query.UseTransaction = true;
+        await _sut.ExecuteQueryAsync(_query, CancellationToken.None);
+        var transaction = _query.Transaction!.Value;
+
+        // Act
+        await _sut.RemoveConnection(_connection.Id);
+
+        // Assert
+        _query.HasOpenTransaction.ShouldBeFalse();
+        Received.InOrder(() =>
+        {
+            _provider.RollbackTransactionAsync(DbConnectionString, transaction.Id);
+            _connections.RemoveConnection(_connection.Id);
+        });
+        await _bus.Received(1).PublishAsync(Arg.Is<AddNotification>(n => n.Message.Contains("\"Query1\"") && n.Message.Contains("rolled back")));
+    }
+
+    [Fact]
+    public async Task RemoveConnection_LeavesTransactionsOnOtherConnectionsOpen()
+    {
+        // Arrange
+        var other = new ConnectionModel { Name = "Other", ConnectionString = "Host=other", Type = DatabaseType.PostgreSQL };
+        _sut.Connections = [_connection, other];
+        _query.UseTransaction = true;
+        await _sut.ExecuteQueryAsync(_query, CancellationToken.None);
+
+        // Act
+        await _sut.RemoveConnection(other.Id);
+
+        // Assert
+        _query.HasOpenTransaction.ShouldBeTrue();
+        await _provider.DidNotReceive().RollbackTransactionAsync(Arg.Any<string>(), Arg.Any<string>());
     }
 }
