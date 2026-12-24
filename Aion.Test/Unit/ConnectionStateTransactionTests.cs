@@ -345,14 +345,19 @@ public class ConnectionStateTransactionTests
         // Arrange
         _query.IncludeActualPlan = true;
         using var cancellation = new CancellationTokenSource();
-        ActualPlans.GetActualPlanAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new QueryPlan());
+        var cancelled = false;
+        ActualPlans.GetActualPlanAsync(DbConnectionString, _query.Query, Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            cancellation.Cancel();
+            cancelled = call.ArgAt<CancellationToken>(2).IsCancellationRequested;
+            return new QueryPlan();
+        });
 
         // Act
         await _sut.ExecuteQueryAsync(_query, cancellation.Token);
 
         // Assert
-        await ActualPlans.Received(1).GetActualPlanAsync(DbConnectionString, _query.Query, cancellation.Token);
+        cancelled.ShouldBeTrue();
     }
 
     [Fact]

@@ -265,6 +265,26 @@ public class PendingChangesApplierTests
     }
 
     [Fact]
+    public async Task RunStartedWhileTheEditsOpenATransaction_JoinsTheSameOne()
+    {
+        // Arrange
+        _tab.UseTransaction = true;
+        Rename(0, "Lovelace");
+        var begin = new TaskCompletionSource<TransactionInfo>();
+        _fixture.Provider.BeginTransactionAsync(Arg.Any<string>()).Returns(begin.Task, Task.FromResult(new TransactionInfo()));
+
+        // Act
+        var applying = ApplyAsync();
+        var running = _fixture.ConnectionState.ExecuteQueryAsync(_tab, "DELETE FROM logs", CancellationToken.None);
+        begin.SetResult(new TransactionInfo());
+        await Task.WhenAll(applying, running);
+
+        // Assert
+        await _fixture.Provider.Received(1).BeginTransactionAsync(Arg.Any<string>());
+        _fixture.ExecutedSql.Last().ShouldBe("DELETE FROM logs");
+    }
+
+    [Fact]
     public async Task RunningStatement_KeepsItsSessionToItself()
     {
         Rename(0, "Ada Lovelace");

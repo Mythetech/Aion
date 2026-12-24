@@ -22,7 +22,7 @@ public class ConnectionState
     private readonly IMessageBus _messageBus;
     private readonly ILogger<ConnectionState> _logger;
     private readonly IConnectionSecretStore _secretStore;
-    private readonly ConcurrentDictionary<string, bool> _finishingTransactions = new();
+    private readonly ConcurrentDictionary<Guid, TabSession> _tabSessions = new();
     private readonly ConcurrentDictionary<string, TransactionSession> _openTransactions = new();
 
     /// <summary>
@@ -144,82 +144,106 @@ public class ConnectionState
         var provider = GetProvider(connection.Type);
         var connectionString = provider.UpdateConnectionString(connection.ConnectionString, query.DatabaseName);
 
-        try
+        var executed = await RunOnTabSessionAsync();
+        await _messageBus.PublishAsync(executed.Event);
+        if (executed.EndedTransaction is { } ended) await ReportEndedTransactionAsync(query, connection.Id, ended, executed.Result);
+        return executed.Result;
+
+        // Published only after the tab's session is free again, because consumers look things up on it.
+        async Task<(QueryResult Result, QueryExecuted Event, TransactionInfo? EndedTransaction)> RunOnTabSessionAsync()
         {
-            query.StartExecution(sql);
-            await NotifyQueryChanged();
-
-            switch (kind)
-            {
-                case QueryRunKind.Explain:
-                    return await ExplainAsync(query, provider, connectionString, sql, cancellationToken);
-                case QueryRunKind.ExplainAnalyze when provider is IActualQueryPlanProvider analyzePlans:
-                    return await CaptureActualPlanAsync(query, analyzePlans, connectionString, sql, cancellationToken);
-                case QueryRunKind.ExplainAnalyze:
-                    return await RefuseAsync(query, NoActualPlansMessage);
-            }
-
-            var isUserRun = kind == QueryRunKind.Execute;
-            if (isUserRun && query.IncludeEstimatedPlan && provider is IEstimatedQueryPlanProvider estimatedPlans)
-            {
-                query.EstimatedPlan = await GetEstimatedPlanAsync(estimatedPlans, connectionString, sql, cancellationToken);
-                await NotifyQueryChanged();
-            }
-
-            if (isUserRun && query.IncludeActualPlan && provider is IActualQueryPlanProvider actualPlans)
-            {
-                return await CaptureActualPlanAsync(query, actualPlans, connectionString, sql, cancellationToken);
-            }
-
-            if (isUserRun && query.UseTransaction && !query.HasOpenTransaction)
-            {
-                var failedToStart = await TryBeginTransactionAsync(query, connection, provider, connectionString);
-                if (failedToStart != null) return failedToStart;
-            }
-
+            var tabSession = SessionOf(query);
+            using var running = tabSession.StartRun(cancellationToken);
             QueryResult result;
-            if (query.Transaction is { Status: TransactionStatus.Active } transaction)
+            TransactionInfo? ended = null;
+            try
             {
-                // Once a transaction is open every run in the tab joins it, even if the toggle was
-                // switched off: running outside it could block on the tab's own locks.
-                result = await provider.ExecuteInTransactionAsync(connectionString, sql, transaction.Id, cancellationToken);
-                if (result.Success)
+                // Busy already while it waits, and again below because what it waits for clears that when it is done.
+                query.StartExecution(sql);
+                using var turn = await tabSession.TakeTurnAsync(running.Token);
+                try
                 {
-                    query.Transaction = transaction.WithStatementExecuted(result.RowsAffected);
+                    result = await RunStatementAsync(query, connection, provider, connectionString, sql, kind, running.Token);
                 }
-            }
-            else
-            {
-                result = await provider.ExecuteQueryAsync(connectionString, sql, cancellationToken);
-            }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError(ex, "Error executing query");
+                    result = new QueryResult { Error = ex.Message };
+                    query.SetResult(result);
+                }
 
-            query.SetResult(result);
-
-            if (!result.Success && (result?.Error?.Contains("Failed to connect") ?? false))
-            {
-                connection.Active = false;
-                OnConnectionStateChanged();
+                var executedEvent = new QueryExecuted(query);
+                if (result.TransactionEnded) ended = ForgetTransaction(query);
+                return (result, executedEvent, ended);
             }
-            
-            await _messageBus.PublishAsync(new QueryExecuted(query));
-            if (result is { TransactionEnded: true }) await ReportEndedTransactionAsync(query, connection.Id);
-            return result;
+            catch (OperationCanceledException)
+            {
+                result = new QueryResult { Error = "Query cancelled", Cancelled = true };
+                query.SetResult(result);
+                return (result, new QueryExecuted(query), null);
+            }
         }
-        catch (OperationCanceledException)
+    }
+
+    private async Task<QueryResult> RunStatementAsync(QueryModel query, ConnectionModel connection, IDatabaseProvider provider,
+        string connectionString, string sql, QueryRunKind kind, CancellationToken cancellationToken)
+    {
+        query.StartExecution(sql);
+        await NotifyQueryChanged();
+
+        switch (kind)
         {
-            var result = new QueryResult { Error = "Query cancelled", Cancelled = true };
-            query.SetResult(result);
-            await _messageBus.PublishAsync(new QueryExecuted(query));
-            return result;
+            case QueryRunKind.Explain:
+                return await ExplainAsync(query, provider, connectionString, sql, cancellationToken);
+            case QueryRunKind.ExplainAnalyze when provider is IActualQueryPlanProvider analyzePlans:
+                return await CaptureActualPlanAsync(query, analyzePlans, connectionString, sql, cancellationToken);
+            case QueryRunKind.ExplainAnalyze:
+                return Refuse(query, NoActualPlansMessage);
         }
-        catch (Exception ex)
+
+        var isUserRun = kind == QueryRunKind.Execute;
+        if (isUserRun && query.IncludeEstimatedPlan && provider is IEstimatedQueryPlanProvider estimatedPlans)
         {
-            _logger.LogError(ex, "Error executing query");
-            var result = new QueryResult { Error = ex.Message };
-            query.SetResult(result);
-            await _messageBus.PublishAsync(new QueryExecuted(query));
-            return result;
+            query.EstimatedPlan = await GetEstimatedPlanAsync(estimatedPlans, connectionString, sql, cancellationToken);
+            await NotifyQueryChanged();
         }
+
+        if (isUserRun && query.IncludeActualPlan && provider is IActualQueryPlanProvider actualPlans)
+        {
+            return await CaptureActualPlanAsync(query, actualPlans, connectionString, sql, cancellationToken);
+        }
+
+        if (isUserRun && query.UseTransaction && !query.HasOpenTransaction
+            && await BeginTransactionAsync(query, connection, provider, connectionString) is { } failure)
+        {
+            return Refuse(query, $"Could not start a transaction, so the statement was not run. {failure}");
+        }
+
+        QueryResult result;
+        if (query.Transaction is { Status: TransactionStatus.Active } transaction)
+        {
+            // Once a transaction is open every run in the tab joins it, even if the toggle was
+            // switched off: running outside it could block on the tab's own locks.
+            result = await provider.ExecuteInTransactionAsync(connectionString, sql, transaction.Id, cancellationToken);
+            if (result.Success)
+            {
+                query.Transaction = transaction.WithStatementExecuted(result.RowsAffected);
+            }
+        }
+        else
+        {
+            result = await provider.ExecuteQueryAsync(connectionString, sql, cancellationToken);
+        }
+
+        query.SetResult(result);
+
+        if (!result.Success && (result.Error?.Contains("Failed to connect") ?? false))
+        {
+            connection.Active = false;
+            OnConnectionStateChanged();
+        }
+
+        return result;
     }
 
     private static async Task<QueryPlan> GetEstimatedPlanAsync(
@@ -244,7 +268,7 @@ public class ConnectionState
     {
         if (provider is not IEstimatedQueryPlanProvider plans)
         {
-            return await RefuseAsync(query, NoEstimatedPlansMessage);
+            return Refuse(query, NoEstimatedPlansMessage);
         }
 
         // Cleared first so a failed explain never leaves an earlier statement's plan on screen.
@@ -253,15 +277,13 @@ public class ConnectionState
 
         var result = new QueryResult();
         query.SetResult(result, QueryResultKind.EstimatedPlan);
-        await _messageBus.PublishAsync(new QueryExecuted(query));
         return result;
     }
 
-    private async Task<QueryResult> RefuseAsync(QueryModel query, string message)
+    private static QueryResult Refuse(QueryModel query, string message)
     {
         var result = new QueryResult { Error = message };
         query.SetResult(result);
-        await _messageBus.PublishAsync(new QueryExecuted(query));
         return result;
     }
 
@@ -283,23 +305,6 @@ public class ConnectionState
             query.SetResult(result, QueryResultKind.ActualPlan);
         }
 
-        await _messageBus.PublishAsync(new QueryExecuted(query));
-        return result;
-    }
-
-    /// <summary>
-    /// Starts the tab's transaction before its first statement. Returns an error result when BEGIN
-    /// fails so the statement is never run outside the transaction the user asked for.
-    /// </summary>
-    private async Task<QueryResult?> TryBeginTransactionAsync(
-        QueryModel query, ConnectionModel connection, IDatabaseProvider provider, string connectionString)
-    {
-        var failure = await BeginTransactionAsync(query, connection, provider, connectionString);
-        if (failure == null) return null;
-
-        var result = new QueryResult { Error = $"Could not start a transaction, so the statement was not run. {failure}" };
-        query.SetResult(result);
-        await _messageBus.PublishAsync(new QueryExecuted(query));
         return result;
     }
 
@@ -320,6 +325,13 @@ public class ConnectionState
 
         _openTransactions[transaction.Id] = new TransactionSession(query, connection.Id, query.DatabaseName, provider, connectionString);
         query.Transaction = transaction;
+
+        // Deleting a connection rolls back the transactions open at that moment, which this one was not yet.
+        if (!Connections.Contains(connection))
+        {
+            await RollBackAsync(query, transaction);
+            return "The connection was deleted.";
+        }
 
         _logger.LogInformation("Started transaction {TransactionId} for query {QueryId}", transaction.Id, query.Id);
         await _messageBus.PublishAsync(new TransactionStarted(connection.Id, query.Id, transaction));
@@ -344,11 +356,54 @@ public class ConnectionState
     private const string EditsSavepoint = "aion_grid_edits";
 
     /// <summary>
-    /// Makes sure edits to rows of the given database run where the tab's own statements do: in its open transaction,
-    /// or in a new one when the tab is set to use transactions. Afterwards the tab has a transaction open, or wants none.
+    /// Runs grid edits where the tab's own statements run: in its open transaction, or in a new one when the tab is set
+    /// to use transactions. Either all of them stay in it or none do, and only Commit or Rollback ends it.
     /// </summary>
-    /// <returns>Why the edits can't run, or null when they can.</returns>
-    public async Task<string?> PrepareTransactionForEditsAsync(QueryModel query, Guid? connectionId, string? databaseName)
+    /// <param name="describeProblem">Why a statement's result means the edits must be undone, or null when it is fine.</param>
+    /// <returns>
+    /// Whether the tab has a transaction for the edits, without which nothing ran and they need one of their own; and
+    /// what went wrong, or null when nothing did.
+    /// </returns>
+    public async Task<(bool InTransaction, string? Failure)> ExecuteEditsInTransactionAsync(QueryModel query, Guid? connectionId,
+        string? databaseName, IReadOnlyList<string> statements, Func<int, QueryResult, string?> describeProblem)
+    {
+        if (query.IsExecuting) return (query.HasOpenTransaction, "This tab is still running a statement.");
+
+        var tabSession = SessionOf(query);
+        using var running = tabSession.StartRun(CancellationToken.None);
+        (TransactionInfo Transaction, Guid ConnectionId)? ended = null;
+        try
+        {
+            using var turn = await tabSession.TakeTurnAsync(running.Token);
+            query.IsExecuting = true;
+            await NotifyQueryChanged();
+            try
+            {
+                var failure = await PrepareTransactionForEditsAsync(query, connectionId, databaseName);
+                if (failure != null || !query.HasOpenTransaction) return (query.HasOpenTransaction, failure);
+
+                failure = await ExecuteEditsAsync(query, statements, describeProblem,
+                    session => ended = (ForgetTransaction(query)!.Value, session.ConnectionId), running.Token);
+                return (true, failure);
+            }
+            finally
+            {
+                query.IsExecuting = false;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return (true, "The tab was closed.");
+        }
+        finally
+        {
+            await NotifyQueryChanged();
+            if (ended is { } end) await ReportEndedTransactionAsync(query, end.ConnectionId, end.Transaction, result: null);
+        }
+    }
+
+    /// <returns>Why the edits can't run, or null when they can. Then the tab has a transaction open, or wants none.</returns>
+    private async Task<string?> PrepareTransactionForEditsAsync(QueryModel query, Guid? connectionId, string? databaseName)
     {
         if (query.Transaction is { Status: TransactionStatus.Active } transaction)
         {
@@ -372,23 +427,14 @@ public class ConnectionState
         return failure == null ? null : $"Could not start a transaction. {failure}";
     }
 
-    /// <summary>
-    /// Runs grid edits in the tab's open transaction. Either all of them stay in it or none do, and only Commit or
-    /// Rollback ends it. The tab counts as executing meanwhile, so nothing else runs on its session.
-    /// </summary>
-    /// <param name="describeProblem">Why a statement's result means the edits must be undone, or null when it is fine.</param>
     /// <returns>What went wrong, or null when every statement ran.</returns>
-    public async Task<string?> ExecuteEditsInTransactionAsync(
-        QueryModel query, IReadOnlyList<string> statements, Func<int, QueryResult, string?> describeProblem)
+    private async Task<string?> ExecuteEditsAsync(QueryModel query, IReadOnlyList<string> statements,
+        Func<int, QueryResult, string?> describeProblem, Action<TransactionSession> transactionEnded, CancellationToken cancellationToken)
     {
-        if (query.IsExecuting) return "This tab is still running a statement.";
         if (query.Transaction is not { Status: TransactionStatus.Active } transaction || FindSession(query, transaction) is not { } session)
             return "This tab has no open transaction.";
         if (session.Provider is not ISqlDialectProvider { Dialect: { } dialect })
             return "This database engine can't undo edits inside an open transaction. Commit or roll back first.";
-
-        query.IsExecuting = true;
-        await NotifyQueryChanged();
 
         var undo = false;
         try
@@ -400,7 +446,7 @@ public class ConnectionState
             var progress = transaction;
             for (var i = 0; i < statements.Count; i++)
             {
-                var result = await RunAsync(statements[i]);
+                var result = await RunAsync(statements[i], cancellationToken);
                 var problem = describeProblem(i, result)
                               ?? (result.TransactionEnded ? "The statement ended the transaction, so check which changes were kept." : null);
                 if (problem != null) return await AbandonAsync(result, problem);
@@ -421,20 +467,15 @@ public class ConnectionState
             _logger.LogError(ex, "Failed to run edits in transaction {TransactionId}", transaction.Id);
             return await AbandonAsync(new QueryResult(), ex.Message);
         }
-        finally
-        {
-            query.IsExecuting = false;
-            await NotifyQueryChanged();
-        }
 
-        Task<QueryResult> RunAsync(string sql) =>
-            session.Provider.ExecuteInTransactionAsync(session.ConnectionString, sql, transaction.Id, CancellationToken.None);
+        Task<QueryResult> RunAsync(string sql, CancellationToken cancelled = default) =>
+            session.Provider.ExecuteInTransactionAsync(session.ConnectionString, sql, transaction.Id, cancelled);
 
         async Task<string> AbandonAsync(QueryResult failed, string problem)
         {
             if (failed.TransactionEnded)
             {
-                await ReportEndedTransactionAsync(query, session.ConnectionId);
+                transactionEnded(session);
                 return problem;
             }
 
@@ -444,7 +485,7 @@ public class ConnectionState
             try
             {
                 var undone = await RunAsync(dialect.RollBackToSavepoint(EditsSavepoint));
-                if (undone.TransactionEnded) await ReportEndedTransactionAsync(query, session.ConnectionId);
+                if (undone.TransactionEnded) transactionEnded(session);
                 failure = undone.Error;
             }
             catch (Exception ex)
@@ -465,38 +506,45 @@ public class ConnectionState
     /// </summary>
     public async Task<bool> CommitTransactionAsync(QueryModel query)
     {
-        if (query.Transaction is not { Status: TransactionStatus.Active } transaction) return false;
-        if (!_finishingTransactions.TryAdd(transaction.Id, true)) return false;
+        if (query.Transaction is not { Status: TransactionStatus.Active } wanted) return false;
 
-        try
+        TransactionSession? session;
+        TransactionInfo finished;
+        string? failure = null;
+        using (await SessionOf(query).TakeTurnAsync(CancellationToken.None))
         {
-            if (FindSession(query, transaction) is not { } session)
-            {
-                await _messageBus.PublishAsync(new AddNotification(
-                    "Commit failed: the connection for this transaction no longer exists.", Severity.Error));
-                return false;
-            }
+            if (query.Transaction is not { Status: TransactionStatus.Active } transaction || transaction.Id != wanted.Id) return false;
 
-            try
+            finished = transaction;
+            session = FindSession(query, transaction);
+            if (session == null)
             {
-                await session.Provider.CommitTransactionAsync(session.ConnectionString, transaction.Id);
+                failure = "Commit failed: the connection for this transaction no longer exists.";
             }
-            catch (Exception ex)
+            else
             {
-                _logger.LogError(ex, "Failed to commit transaction {TransactionId}", transaction.Id);
-                await _messageBus.PublishAsync(new AddNotification(
-                    $"Commit failed: {ex.Message}{Environment.NewLine}Use Rollback to close the transaction.", Severity.Error));
-                return false;
+                try
+                {
+                    await session.Provider.CommitTransactionAsync(session.ConnectionString, transaction.Id);
+                    ForgetTransaction(query);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to commit transaction {TransactionId}", transaction.Id);
+                    failure = $"Commit failed: {ex.Message}{Environment.NewLine}Use Rollback to close the transaction.";
+                }
             }
-
-            await FinishTransactionAsync(query, session.ConnectionId, transaction.WithStatus(TransactionStatus.Committed), committed: true);
-            await _messageBus.PublishAsync(new AddNotification("Transaction committed", Severity.Success));
-            return true;
         }
-        finally
+
+        if (failure != null)
         {
-            _finishingTransactions.TryRemove(transaction.Id, out _);
+            await _messageBus.PublishAsync(new AddNotification(failure, Severity.Error));
+            return false;
         }
+
+        await PublishFinishedAsync(query, session!.ConnectionId, finished.WithStatus(TransactionStatus.Committed), committed: true);
+        await _messageBus.PublishAsync(new AddNotification("Transaction committed", Severity.Success));
+        return true;
     }
 
     /// <summary>
@@ -505,62 +553,101 @@ public class ConnectionState
     /// </summary>
     public async Task RollbackTransactionAsync(QueryModel query, string successMessage = "Transaction rolled back")
     {
-        if (query.Transaction is not { Status: TransactionStatus.Active } transaction) return;
-        if (!_finishingTransactions.TryAdd(transaction.Id, true)) return;
+        if (query.Transaction is not { Status: TransactionStatus.Active } wanted) return;
 
-        try
+        (Guid ConnectionId, TransactionInfo Finished, string? Failure) end;
+        using (await SessionOf(query).TakeTurnAsync(CancellationToken.None))
         {
-            var session = FindSession(query, transaction);
-            string? failure = null;
-
-            if (session == null)
-            {
-                failure = "the connection for this transaction no longer exists.";
-            }
-            else
-            {
-                try
-                {
-                    await session.Provider.RollbackTransactionAsync(session.ConnectionString, transaction.Id);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to roll back transaction {TransactionId}", transaction.Id);
-                    failure = ex.Message;
-                }
-            }
-
-            await FinishTransactionAsync(query, session?.ConnectionId ?? Guid.Empty, transaction.WithStatus(TransactionStatus.RolledBack), committed: false);
-
-            await _messageBus.PublishAsync(failure == null
-                ? new AddNotification(successMessage, Severity.Info)
-                : new AddNotification($"Rollback reported an error: {failure}", Severity.Warning));
+            if (query.Transaction is not { Status: TransactionStatus.Active } transaction || transaction.Id != wanted.Id) return;
+            end = await RollBackAsync(query, transaction);
         }
-        finally
+
+        await ReportRollbackAsync(query, end, successMessage);
+    }
+
+    /// <summary>
+    /// Rolls back whatever a tab has open or is about to open, stopping its running statement first. For a tab or a
+    /// connection that is going away, after which nobody could end the transaction.
+    /// </summary>
+    public async Task AbandonTransactionAsync(QueryModel query, string successMessage)
+    {
+        if (!query.HasOpenTransaction && !query.UseTransaction) return;
+
+        var tabSession = SessionOf(query);
+        await tabSession.CancelRunsAsync();
+
+        (Guid ConnectionId, TransactionInfo Finished, string? Failure) end;
+        using (await tabSession.TakeTurnAsync(CancellationToken.None))
         {
-            _finishingTransactions.TryRemove(transaction.Id, out _);
+            if (query.Transaction is not { Status: TransactionStatus.Active } transaction) return;
+            end = await RollBackAsync(query, transaction);
         }
+
+        await ReportRollbackAsync(query, end, successMessage);
+    }
+
+    // Only for a caller that has its turn on the tab's session.
+    private async Task<(Guid ConnectionId, TransactionInfo Finished, string? Failure)> RollBackAsync(QueryModel query, TransactionInfo transaction)
+    {
+        var session = FindSession(query, transaction);
+        string? failure = null;
+        if (session == null)
+        {
+            failure = "the connection for this transaction no longer exists.";
+        }
+        else
+        {
+            try
+            {
+                await session.Provider.RollbackTransactionAsync(session.ConnectionString, transaction.Id);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to roll back transaction {TransactionId}", transaction.Id);
+                failure = ex.Message;
+            }
+        }
+
+        ForgetTransaction(query);
+        return (session?.ConnectionId ?? Guid.Empty, transaction, failure);
+    }
+
+    private async Task ReportRollbackAsync(
+        QueryModel query, (Guid ConnectionId, TransactionInfo Finished, string? Failure) end, string successMessage)
+    {
+        await PublishFinishedAsync(query, end.ConnectionId, end.Finished.WithStatus(TransactionStatus.RolledBack), committed: false);
+        await _messageBus.PublishAsync(end.Failure == null
+            ? new AddNotification(successMessage, Severity.Info)
+            : new AddNotification($"Rollback reported an error: {end.Failure}", Severity.Warning));
     }
 
     /// <summary>
     /// The server ended the tab's transaction by itself, so there is nothing left to commit or roll back.
     /// </summary>
-    private async Task ReportEndedTransactionAsync(QueryModel query, Guid connectionId)
+    /// <param name="result">What the statement that ended it returned, or null when its error is reported elsewhere.</param>
+    private async Task ReportEndedTransactionAsync(QueryModel query, Guid connectionId, TransactionInfo transaction, QueryResult? result)
     {
-        if (query.Transaction is not { } transaction) return;
-
-        await FinishTransactionAsync(query, connectionId, transaction.WithStatus(TransactionStatus.RolledBack), committed: false);
-        await _messageBus.PublishAsync(new AddNotification(
-            $"The transaction in \"{query.Name}\" ended before you committed it. The result explains why.", Severity.Warning));
+        await PublishFinishedAsync(query, connectionId, transaction.WithStatus(TransactionStatus.RolledBack), committed: false);
+        await _messageBus.PublishAsync(new AddNotification(result is { Error: null }
+            ? $"A statement in \"{query.Name}\" ended its transaction. Check your data to see whether its changes were kept."
+            : $"The transaction in \"{query.Name}\" ended before you committed it. The result explains why.", Severity.Warning));
     }
 
-    private async Task FinishTransactionAsync(QueryModel query, Guid connectionId, TransactionInfo finished, bool committed)
+    private TransactionInfo? ForgetTransaction(QueryModel query)
     {
+        var transaction = query.Transaction;
         query.Transaction = null;
-        _openTransactions.TryRemove(finished.Id, out _);
+        if (transaction is { } ended) _openTransactions.TryRemove(ended.Id, out _);
+        return transaction;
+    }
+
+    private async Task PublishFinishedAsync(QueryModel query, Guid connectionId, TransactionInfo finished, bool committed)
+    {
         await _messageBus.PublishAsync(new TransactionFinished(connectionId, query.Id, finished, committed));
         await NotifyQueryChanged();
     }
+
+    private TabSession SessionOf(QueryModel query) => _tabSessions.GetOrAdd(query.Id, _ => new TabSession());
 
     /// <summary>
     /// Reconnects and lists the databases again. Databases that are still there keep their models, and whatever
@@ -685,16 +772,21 @@ public class ConnectionState
             return state.IsFailed ? (null, state.Error) : (FindListedTable(database, target), null);
         }
 
-        var transaction = query.Transaction is { Status: TransactionStatus.Active } open ? open : (TransactionInfo?)null;
-        var session = transaction is { } current ? FindSession(query, current) : null;
-
         QueryResult result;
+        TransactionInfo? ended = null;
         try
         {
-            result = session != null
-                ? await session.Provider.ExecuteInTransactionAsync(session.ConnectionString, sql, transaction!.Value.Id, CancellationToken.None)
-                : await provider.ExecuteQueryAsync(
+            using var turn = await SessionOf(query).TakeTurnAsync(CancellationToken.None);
+            if (query.Transaction is { Status: TransactionStatus.Active } transaction && FindSession(query, transaction) is { } session)
+            {
+                result = await session.Provider.ExecuteInTransactionAsync(session.ConnectionString, sql, transaction.Id, CancellationToken.None);
+                if (result.TransactionEnded) ended = ForgetTransaction(query);
+            }
+            else
+            {
+                result = await provider.ExecuteQueryAsync(
                     provider.UpdateConnectionString(connection.ConnectionString, query.DatabaseName), sql, CancellationToken.None);
+            }
         }
         catch (Exception ex)
         {
@@ -702,7 +794,7 @@ public class ConnectionState
             return (null, ex.Message);
         }
 
-        if (result.TransactionEnded) await ReportEndedTransactionAsync(query, connection.Id);
+        if (ended is { } lost) await ReportEndedTransactionAsync(query, connection.Id, lost, result);
         if (!result.Success) return (null, result.Error);
 
         return result.Rows.FirstOrDefault() is { } row
@@ -999,14 +1091,16 @@ public class ConnectionState
         var connection = Connections.FirstOrDefault(c => c.Id == id);
         if (connection == null) return;
 
+        // Off the list first, so that no tab opens another transaction on it.
+        Connections.Remove(connection);
+
         // Once the connection is gone its tabs offer no way to end them, and they would keep their locks.
         foreach (var session in _openTransactions.Values.Where(session => session.ConnectionId == id).ToList())
         {
-            await RollbackTransactionAsync(session.Query,
+            await AbandonTransactionAsync(session.Query,
                 $"The open transaction in \"{session.Query.Name}\" was rolled back because its connection was deleted.");
         }
 
-        Connections.Remove(connection);
         await _connectionService.RemoveConnection(id);
         await ForgetPasswordAsync(connection);
         OnConnectionStateChanged();

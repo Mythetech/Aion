@@ -58,6 +58,14 @@ public class QueryResponsePanelTests : AionBunitContext
     }
 
     [Fact]
+    public void Cancelled_SaysWhenTheWholeTransactionWasRolledBackToo()
+    {
+        Complete(new QueryResult { Cancelled = true, TransactionEnded = true, Error = "The server also rolled back the whole transaction." });
+
+        Render<QueryResponsePanel>().Find(".query-cancelled").TextContent.ShouldContain("rolled back the whole transaction");
+    }
+
+    [Fact]
     public void Running_ShowsItsStatusCenteredInTheResultsFrame()
     {
         // Arrange

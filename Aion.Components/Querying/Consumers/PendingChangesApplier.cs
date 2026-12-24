@@ -79,15 +79,13 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
 
         _logger.LogInformation("Applying {Count} change(s) to {Table}", generation.StatementCount, editableResult.SourceTable);
 
-        var failure = await _connectionState.PrepareTransactionForEditsAsync(query, editableResult.ConnectionId, editableResult.SourceDatabase);
-        var inTabTransaction = query.HasOpenTransaction;
-        if (failure == null)
+        var statements = plan.Generation.Statements;
+        var (inTabTransaction, failure) = await _connectionState.ExecuteEditsInTransactionAsync(
+            query, editableResult.ConnectionId, editableResult.SourceDatabase, statements.Select(s => s.Sql).ToList(),
+            (index, result) => DescribeProblem(statements[index], result, editableResult));
+        if (failure == null && !inTabTransaction)
         {
-            var statements = plan.Generation.Statements;
-            failure = inTabTransaction
-                ? await _connectionState.ExecuteEditsInTransactionAsync(query, statements.Select(s => s.Sql).ToList(),
-                    (index, result) => DescribeProblem(statements[index], result, editableResult))
-                : await ExecuteAsync(plan, editableResult);
+            failure = await ExecuteAsync(plan, editableResult);
         }
 
         if (failure != null)

@@ -116,6 +116,20 @@ public class SqlServerTransactionTests(SqlServerContainerFixture server)
     }
 
     [Fact]
+    public async Task CommitWhileAStatementIsRunning_FailsAndLeavesTheTransactionToCommitLater()
+    {
+        var transaction = await BeginWithTwoRowsAsync();
+        await RunInAsync(transaction, $"DELETE FROM {Table} WHERE id = 1");
+        var running = RunInAsync(transaction, "WAITFOR DELAY '00:00:02'");
+
+        await Should.ThrowAsync<InvalidOperationException>(() => Provider.CommitTransactionAsync(ConnectionString, transaction.Id));
+
+        (await running).Error.ShouldBeNull();
+        await Provider.CommitTransactionAsync(ConnectionString, transaction.Id);
+        (await CountAsync()).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Savepoints_KeepWorking()
     {
         var transaction = await BeginWithTwoRowsAsync();

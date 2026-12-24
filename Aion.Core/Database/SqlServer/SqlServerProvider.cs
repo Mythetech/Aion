@@ -531,17 +531,24 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
 
     public async Task CommitTransactionAsync(string connectionString, string transactionId)
     {
-        if (!_activeTransactions.TryRemove(transactionId, out var open))
+        if (!_activeTransactions.TryGetValue(transactionId, out var open))
         {
             throw new InvalidOperationException(TransactionNotOpenMessage);
         }
 
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            throw new InvalidOperationException(TransactionNotOpenMessage);
+        }
+
+        // A nested BEGIN TRANSACTION left open would absorb the commit, and closing the session would then lose the work.
+        await ExecuteNonQueryAsync(open.Connection, open.Transaction, "WHILE @@TRANCOUNT > 1 COMMIT TRANSACTION", CancellationToken.None);
+
+        // Released only now, because closing the session after a step that failed would roll everything back.
+        _activeTransactions.TryRemove(transactionId, out _);
         await using (open)
         {
-            if (open.HasEnded) throw new InvalidOperationException(TransactionNotOpenMessage);
-
-            // A nested BEGIN TRANSACTION left open would absorb the commit, and closing the session would then lose the work.
-            await ExecuteNonQueryAsync(open.Connection, open.Transaction, "WHILE @@TRANCOUNT > 1 COMMIT TRANSACTION", CancellationToken.None);
             await open.Transaction.CommitAsync();
         }
     }

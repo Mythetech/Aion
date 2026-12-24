@@ -99,15 +99,15 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
         (await state.ExecuteQueryAsync(tab, $"INSERT INTO {Table} (id, name) VALUES (3, 'typed')", CancellationToken.None)).Error.ShouldBeNull();
 
         // Act
-        var kept = await state.ExecuteEditsInTransactionAsync(tab, [$"UPDATE {Table} SET name = 'edited' WHERE id = 1"], (_, result) => result.Error);
-        var failed = await state.ExecuteEditsInTransactionAsync(tab,
+        var (_, kept) = await state.ExecuteEditsInTransactionAsync(tab, tab.ConnectionId, DatabaseName, [$"UPDATE {Table} SET name = 'edited; &amp; kept' WHERE id = 1"], (_, result) => result.Error);
+        var (_, failed) = await state.ExecuteEditsInTransactionAsync(tab, tab.ConnectionId, DatabaseName,
             [$"DELETE FROM {Table} WHERE id = 1", $"INSERT INTO {Table} (id, name) VALUES (2, 'again')"], (_, result) => result.Error);
 
         // Assert
         kept.ShouldBeNull();
         failed.ShouldNotBeNull().ShouldEndWith("None of the changes were kept, and the transaction is still open.");
         (await state.CommitTransactionAsync(tab)).ShouldBeTrue();
-        (await RunAsync($"SELECT name FROM {Table} ORDER BY id")).Rows.Select(row => row["name"]).ShouldBe(["edited", "two", "typed"]);
+        (await RunAsync($"SELECT name FROM {Table} ORDER BY id")).Rows.Select(row => row["name"]).ShouldBe(["edited; &amp; kept", "two", "typed"]);
     }
 
     [Fact]
