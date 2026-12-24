@@ -192,6 +192,7 @@ public class ConnectionState
             }
             
             await _messageBus.PublishAsync(new QueryExecuted(query));
+            if (result is { TransactionEnded: true }) await ReportEndedTransactionAsync(query, connection.Id);
             return result;
         }
         catch (OperationCanceledException)
@@ -383,6 +384,18 @@ public class ConnectionState
         {
             _finishingTransactions.TryRemove(transaction.Id, out _);
         }
+    }
+
+    /// <summary>
+    /// The server ended the tab's transaction by itself, so there is nothing left to commit or roll back.
+    /// </summary>
+    private async Task ReportEndedTransactionAsync(QueryModel query, Guid connectionId)
+    {
+        if (query.Transaction is not { } transaction) return;
+
+        await FinishTransactionAsync(query, connectionId, transaction.WithStatus(TransactionStatus.RolledBack), committed: false);
+        await _messageBus.PublishAsync(new AddNotification(
+            $"The transaction in \"{query.Name}\" ended before you committed it. The result explains why.", Severity.Warning));
     }
 
     private async Task FinishTransactionAsync(QueryModel query, Guid connectionId, TransactionInfo finished, bool committed)

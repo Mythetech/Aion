@@ -411,6 +411,11 @@ public class PGliteProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
             return new QueryResult { Error = TransactionNotOpenMessage };
         }
 
+        if (TransactionStatementGuard.ForPostgreSql(query) is { } refusal)
+        {
+            return new QueryResult { Error = refusal };
+        }
+
         return await ExecuteOnSessionAsync(connectionString, query);
     }
 

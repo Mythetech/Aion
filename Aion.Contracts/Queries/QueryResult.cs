@@ -42,6 +42,11 @@ public class QueryResult
     /// </summary>
     public int? RowsAffected { get; set; }
 
+    /// <summary>
+    /// True when the transaction the statement ran in is over, so the tab must stop showing it as open.
+    /// </summary>
+    public bool TransactionEnded { get; set; }
+
     public string? ColumnType(int ordinal) => ordinal < ColumnTypes.Count ? ColumnTypes[ordinal] : null;
 
     public string ColumnName(int ordinal) => ordinal < ColumnNames.Count ? ColumnNames[ordinal] : Columns[ordinal];
@@ -94,7 +99,8 @@ public class QueryResult
             Error = Error,
             ErrorDetail = ErrorDetail,
             Cancelled = Cancelled,
-            RowsAffected = RowsAffected
+            RowsAffected = RowsAffected,
+            TransactionEnded = TransactionEnded
         };
     }
 }

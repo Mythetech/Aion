@@ -333,6 +333,9 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
         if (!_activeTransactions.TryGetValue(transactionId, out var entry))
             return new QueryResult { Error = TransactionNotOpenMessage };
 
+        if (TransactionStatementGuard.ForSqlite(query) is { } refusal)
+            return new QueryResult { Error = refusal };
+
         var result = new QueryResult();
         try
         {
@@ -354,7 +357,33 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             result.Error = ex.Message;
+            if (await HasEndedAsync(entry.Connection))
+            {
+                await RollbackTransactionAsync(connectionString, transactionId);
+                result.Error += " SQLite rolled back the whole transaction, so none of its changes were kept.";
+                result.TransactionEnded = true;
+            }
+
             return result;
+        }
+    }
+
+    /// <summary>
+    /// SQLite ends the transaction itself on errors such as a full disk or a conflict handled with ROLLBACK. It has no
+    /// SQL to ask whether one is open, but BEGIN only succeeds when none is, and rolling back then ends that one.
+    /// </summary>
+    private static async Task<bool> HasEndedAsync(SqliteWasmConnection connection)
+    {
+        try
+        {
+            using var probe = connection.CreateCommand();
+            probe.CommandText = "BEGIN";
+            await probe.ExecuteNonQueryAsync();
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

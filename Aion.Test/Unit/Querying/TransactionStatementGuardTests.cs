@@ -1,0 +1,82 @@
+using Aion.Contracts.Queries;
+using Shouldly;
+
+namespace Aion.Test.Unit.Querying;
+
+public class TransactionStatementGuardTests
+{
+    [Theory]
+    [InlineData("COMMIT")]
+    [InlineData("update t set a = 1 commit")]
+    [InlineData("ROLLBACK")]
+    [InlineData("ROLLBACK TRANSACTION")]
+    [InlineData("ROLLBACK TRAN\nDELETE FROM t")]
+    [InlineData("BEGIN TRAN; DELETE FROM t; COMMIT; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION")]
+    [InlineData("BEGIN DISTRIBUTED TRAN")]
+    [InlineData("/* a /* nested */ comment */ COMMIT")]
+    [InlineData("SELECT 'it''s' COMMIT")]
+    public void SqlServer_RefusesWhatEndsOrOutlivesTheTransaction(string sql) =>
+        TransactionStatementGuard.ForSqlServer(sql).ShouldNotBeNull();
+
+    [Theory]
+    [InlineData("SELECT 'COMMIT', \"COMMIT\", [ROLLBACK] -- COMMIT")]
+    [InlineData("SELECT /* ROLLBACK */ committed FROM t")]
+    [InlineData("SAVE TRAN sp; ROLLBACK TRAN sp;")]
+    [InlineData("ROLLBACK TRANSACTION [my savepoint]")]
+    [InlineData("ROLLBACK TRANSACTION @name")]
+    [InlineData("BEGIN TRY BEGIN TRAN; UPDATE t SET a = 1; COMMIT; END TRY BEGIN CATCH THROW; END CATCH")]
+    [InlineData("CREATE OR ALTER PROCEDURE p AS BEGIN TRAN; IF 1 = 1 ROLLBACK ELSE COMMIT")]
+    public void SqlServer_RunsEverythingElse(string sql) =>
+        TransactionStatementGuard.ForSqlServer(sql).ShouldBeNull();
+
+    [Theory]
+    [InlineData("SELECT 1; COMMIT WORK")]
+    [InlineData("END TRANSACTION")]
+    [InlineData("ABORT")]
+    [InlineData("ROLLBACK AND CHAIN")]
+    [InlineData("SELECT $$;$$; ROLLBACK")]
+    [InlineData(@"SELECT E'\''; COMMIT; --'")]
+    [InlineData("prepare transaction 'x'")]
+    public void PostgreSql_RefusesWhatEndsTheTransaction(string sql) =>
+        TransactionStatementGuard.ForPostgreSql(sql).ShouldNotBeNull();
+
+    [Theory]
+    [InlineData("SELECT '; COMMIT;', \"commit\" /* ; COMMIT; */")]
+    [InlineData("ROLLBACK TO before_delete")]
+    [InlineData("ROLLBACK WORK TO SAVEPOINT before_delete")]
+    [InlineData("DO $body$ BEGIN PERFORM 1; END; $body$")]
+    [InlineData("CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1; SELECT 2; END;")]
+    [InlineData("PREPARE q AS SELECT 1")]
+    [InlineData("COMMENT ON TABLE t IS 'x'")]
+    [InlineData("BEGIN")]
+    public void PostgreSql_RunsEverythingElse(string sql) =>
+        TransactionStatementGuard.ForPostgreSql(sql).ShouldBeNull();
+
+    [Theory]
+    [InlineData("COMMIT")]
+    [InlineData("END")]
+    [InlineData("ROLLBACK TRANSACTION")]
+    [InlineData("/* /* */ COMMIT")]
+    [InlineData("CREATE TRIGGER r AFTER INSERT ON t BEGIN DELETE FROM u; END; END;")]
+    public void Sqlite_RefusesWhatEndsTheTransaction(string sql) =>
+        TransactionStatementGuard.ForSqlite(sql).ShouldNotBeNull();
+
+    [Theory]
+    [InlineData("CREATE TEMP TRIGGER r AFTER INSERT ON t BEGIN DELETE FROM u; INSERT INTO v VALUES (1); END;")]
+    [InlineData("SELECT CASE WHEN 1 THEN 2 END; SELECT `end`, [commit] FROM t")]
+    [InlineData("ROLLBACK TRANSACTION TO before_delete")]
+    [InlineData("RELEASE before_delete")]
+    public void Sqlite_RunsEverythingElse(string sql) =>
+        TransactionStatementGuard.ForSqlite(sql).ShouldBeNull();
+
+    [Theory]
+    [InlineData("COMMIT")]
+    [InlineData("rollback;")]
+    public void LiteDb_RefusesWhatEndsTheTransaction(string sql) =>
+        TransactionStatementGuard.ForLiteDb(sql).ShouldNotBeNull();
+
+    [Fact]
+    public void LiteDb_ReadsEscapedQuotes() =>
+        TransactionStatementGuard.ForLiteDb(@"SELECT 'a\'; COMMIT; ' FROM t").ShouldBeNull();
+}

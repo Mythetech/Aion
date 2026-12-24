@@ -113,6 +113,24 @@ public class ConnectionStateTransactionTests
         _query.Transaction!.Value.StatementCount.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Run_WhenTheServerEndedTheTransaction_StopsShowingItAsOpenAndSaysSo()
+    {
+        // Arrange
+        _query.UseTransaction = true;
+        await _sut.ExecuteQueryAsync(_query, CancellationToken.None);
+        NextStatementReturns(new QueryResult { Error = "Conversion failed", TransactionEnded = true });
+
+        // Act
+        await _sut.ExecuteQueryAsync(_query, CancellationToken.None);
+
+        // Assert
+        _query.HasOpenTransaction.ShouldBeFalse();
+        await _bus.Received(1).PublishAsync(Arg.Is<TransactionFinished>(finished => !finished.IsCommitted));
+        await _bus.Received(1).PublishAsync(Arg.Is<AddNotification>(n =>
+            n.Severity == Severity.Warning && n.Message.Contains("\"Query1\" ended")));
+    }
+
     private void NextStatementReturns(QueryResult result) =>
         _provider.ExecuteInTransactionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(result);

@@ -338,4 +338,19 @@ public class InBrowserProviderTests
         await databaseService.Received(1).DeleteDatabaseAsync("sales.db", Arg.Any<CancellationToken>());
         await databaseService.DidNotReceive().DeleteDatabaseAsync(Arg.Is<string>(n => n != "sales.db"), Arg.Any<CancellationToken>());
     }
+
+    [Theory]
+    [InlineData("COMMIT")]
+    [InlineData("rollback;")]
+    public async Task PGlite_TypedTransactionEnd_NeverReachesTheSession(string sql)
+    {
+        RunReturns("""{"columns": [], "types": [], "rows": [], "affectedRows": 0, "error": null}""");
+        var provider = new PGliteProvider(_js.Runtime);
+        var transaction = await provider.BeginTransactionAsync("pglite://shop");
+
+        var result = await provider.ExecuteInTransactionAsync("pglite://shop", sql, transaction.Id, CancellationToken.None);
+
+        result.Error.ShouldNotBeNull().ShouldContain("Commit and Rollback buttons");
+        result.TransactionEnded.ShouldBeFalse();
+    }
 }

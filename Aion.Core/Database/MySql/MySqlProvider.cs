@@ -315,6 +315,12 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
             return new QueryResult { Error = TransactionNotOpenMessage };
         }
 
+        if (open.HasEnded)
+        {
+            await ReleaseAsync(transactionId);
+            return new QueryResult { Error = EndedTransactionText.BeforeStatement, TransactionEnded = true };
+        }
+
         var refusal = MySqlStatementGuard.GetTransactionRefusal(query);
         if (refusal != null)
         {
@@ -336,17 +342,14 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
 
             return result;
         }
-        catch (MySqlException ex) when (ex.Number == DeadlockErrorNumber)
+        catch (Exception ex) when (ex is MySqlException { Number: DeadlockErrorNumber } || ex is not OperationCanceledException && open.HasEnded)
         {
-            // MySQL rolls back the whole transaction on a deadlock and later statements would autocommit,
+            // MySQL rolls back the whole transaction on a deadlock or a lost session, and later statements would autocommit,
             // so the connection is released rather than left looking like an open transaction.
-            if (_activeTransactions.TryRemove(transactionId, out var aborted))
-            {
-                await aborted.DisposeAsync();
-            }
+            await ReleaseAsync(transactionId);
 
-            result.SetError(MySqlErrors.ToQueryError(ex, query,
-                $"{ex.Message} MySQL rolled back the whole transaction, so none of its changes were kept."));
+            result.SetError(MySqlErrors.ToQueryError(ex, query, $"{ex.Message} {EndedTransactionText.RolledBack("MySQL")}"));
+            result.TransactionEnded = true;
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -354,6 +357,11 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
             result.SetError(MySqlErrors.ToQueryError(ex, query));
             return result;
         }
+    }
+
+    private async Task ReleaseAsync(string transactionId)
+    {
+        if (_activeTransactions.TryRemove(transactionId, out var ended)) await ended.DisposeAsync();
     }
 
     public async Task<List<ColumnInfo>> GetColumnsAsync(string connectionString, string database, string schema, string table)
@@ -580,6 +588,8 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
 
     private sealed record OpenTransaction(MySqlConnection Connection, MySqlTransaction Transaction) : IAsyncDisposable
     {
+        public bool HasEnded => Connection.State != System.Data.ConnectionState.Open;
+
         public async ValueTask DisposeAsync()
         {
             await Transaction.DisposeAsync();
