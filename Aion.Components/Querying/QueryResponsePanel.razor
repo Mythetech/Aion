@@ -154,7 +154,8 @@
         }
         @if (GetEditState() is { } editState)
         {
-            <PendingChangesBar EditState="@editState"
+            <PendingChangesBar Query="@State.Active"
+                               EditState="@editState"
                                EditableResult="@GetEditableResult()"
                                TableName="@(State.Active.EditMetadata!.SourceTable ?? "")"
                                OnStopEditing="@ExitEditMode" />

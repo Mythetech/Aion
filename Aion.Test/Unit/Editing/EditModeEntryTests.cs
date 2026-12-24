@@ -113,6 +113,9 @@ public class EditModeEntryTests
 
         query.EditMetadata.ShouldNotBeNull();
         query.EditMetadata.ConnectionId.ShouldBe(fixture.Connection.Id);
+        fixture.Published().OfType<RunQuery>().ShouldBeEmpty();
+        fixture.Published().OfType<RefreshQueryResults>().ShouldHaveSingleItem().ShouldBe(
+            new RefreshQueryResults(query, "SELECT id, name FROM public.users WHERE id > 10"));
         fixture.Notifications().ShouldHaveSingleItem().Severity.ShouldBe(Severity.Success);
     }
 
@@ -126,7 +129,7 @@ public class EditModeEntryTests
 
         query.EditMetadata.ShouldBeNull();
         fixture.Notifications().ShouldHaveSingleItem().Message.ShouldContain(reason);
-        fixture.Published().OfType<RunQuery>().ShouldBeEmpty();
+        fixture.Published().OfType<RefreshQueryResults>().ShouldBeEmpty();
     }
 
     [Fact]

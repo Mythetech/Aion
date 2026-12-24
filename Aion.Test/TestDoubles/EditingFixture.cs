@@ -1,8 +1,10 @@
 using Aion.Components.Connections;
+using Aion.Components.Querying;
 using Aion.Components.Querying.Editing;
 using Aion.Components.Shared.Snackbar.Commands;
 using Aion.Contracts.Connections;
 using Aion.Contracts.Database;
+using Aion.Contracts.Database.Dialects;
 using Aion.Contracts.Queries;
 using Aion.Contracts.Queries.Editing;
 using Aion.Core.Database.PostgreSQL;
@@ -32,10 +34,15 @@ public sealed class EditingFixture
     public EditingFixture(bool supportsEditing = true, IStandardDatabaseCommands? commands = null, DatabaseType engine = DatabaseType.PostgreSQL)
     {
         Provider = supportsEditing
-            ? Substitute.For<IDatabaseProvider, IDatabaseRowEditingProvider>()
+            ? Substitute.For<IDatabaseProvider, IDatabaseRowEditingProvider, ISqlDialectProvider>()
             : Substitute.For<IDatabaseProvider>();
         Provider.Commands.Returns(commands ?? new PostgreSqlCommands());
         Provider.DatabaseType.Returns(engine);
+        if (Provider is ISqlDialectProvider dialects)
+        {
+            dialects.Dialect.Returns(engine == DatabaseType.SQLServer ? SqlServerDialect.Instance : PostgreSqlDialect.Instance);
+        }
+
         Provider.UpdateConnectionString(Arg.Any<string>(), Arg.Any<string>())
             .Returns(ci => $"{ci.ArgAt<string>(0)};Database={ci.ArgAt<string>(1)}");
         Provider.BeginTransactionAsync(Arg.Any<string>()).Returns(_ => new TransactionInfo());
@@ -84,6 +91,17 @@ public sealed class EditingFixture
         ColumnMetadata = UserColumns()
     };
 
+    public const string RowsSql = "SELECT * FROM public.users";
+
+    /// <summary>A tab showing the rows <see cref="RowsSql"/> returned.</summary>
+    public QueryModel CreateTab()
+    {
+        var tab = new QueryModel { Name = "Users", Query = RowsSql, ConnectionId = Connection.Id, DatabaseName = DatabaseName };
+        tab.StartExecution();
+        tab.SetResult(new QueryResult { Columns = ["id", "name"] });
+        return tab;
+    }
+
     /// <summary>
     /// Queues what the next execution reports; executions beyond the queue report one affected row.
     /// </summary>
@@ -99,6 +117,8 @@ public sealed class EditingFixture
     private QueryResult Execute(string sql)
     {
         ExecutedSql.Add(sql);
+        if (sql.Contains("SAVEPOINT") || sql.StartsWith("SAVE TRAN") || sql.StartsWith("ROLLBACK TRAN")) return new QueryResult();
+
         return _results.Count > 0 ? _results.Dequeue() : new QueryResult { RowsAffected = 1 };
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Aion.Contracts.Queries;
 
 namespace Aion.Core.Database.MySql;
@@ -9,7 +10,7 @@ namespace Aion.Core.Database.MySql;
 /// statements are checked against an allowlist of leading keywords before they run inside one.
 /// Anything unrecognised is refused, which keeps the check safe when the parse is imperfect.
 /// </summary>
-public static class MySqlStatementGuard
+public static partial class MySqlStatementGuard
 {
     private static readonly HashSet<string> ActualPlanKeywords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -46,6 +47,8 @@ public static class MySqlStatementGuard
             if (string.IsNullOrWhiteSpace(statement)) continue;
 
             var keyword = GetLeadingKeyword(statement);
+
+            if (RollbackToSavepointPattern().IsMatch(statement)) continue;
 
             if (TransactionControlKeywords.Contains(keyword))
             {
@@ -108,6 +111,10 @@ public static class MySqlStatementGuard
 
         return statement[start..i];
     }
+
+    // Returns to a savepoint without ending the transaction.
+    [GeneratedRegex(@"^\s*ROLLBACK\s+(WORK\s+)?TO\s", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RollbackToSavepointPattern();
 
     private static bool StartsWith(string text, int index, string value) =>
         string.CompareOrdinal(text, index, value, 0, value.Length) == 0;

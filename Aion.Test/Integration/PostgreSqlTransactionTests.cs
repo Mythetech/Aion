@@ -21,6 +21,8 @@ public sealed class PostgreSqlContainerFixture : IAsyncLifetime
 public class PostgreSqlTransactionTests(PostgreSqlContainerFixture server)
     : TransactionTestBase(new PostgreSqlProvider(), server.ConnectionString), IClassFixture<PostgreSqlContainerFixture>
 {
+    protected override string DatabaseName => "postgres";
+
     [Theory]
     [InlineData("END")]
     [InlineData("ABORT")]

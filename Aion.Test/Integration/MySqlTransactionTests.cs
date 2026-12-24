@@ -24,6 +24,8 @@ public class MySqlTransactionTests(MySqlContainerFixture server)
     : TransactionTestBase(new MySqlProvider(NullLogger<MySqlProvider>.Instance), server.ConnectionString),
         IClassFixture<MySqlContainerFixture>
 {
+    protected override string DatabaseName => "test";
+
     [Fact]
     public async Task Deadlock_ReportsTheTransactionItRolledBack()
     {

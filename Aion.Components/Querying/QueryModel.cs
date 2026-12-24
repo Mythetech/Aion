@@ -35,6 +35,13 @@ public class QueryModel
     [JsonIgnore]
     public string? ExecutedSql { get; private set; }
 
+    /// <summary>
+    /// The SQL that produced <see cref="Result"/>. Unlike <see cref="ExecutedSql"/> it never names a statement that is
+    /// still running, so it can load the same rows again.
+    /// </summary>
+    [JsonIgnore]
+    public string? ResultSql { get; private set; }
+
     // Not persisted: a saved "executing" flag would leave a tab stuck showing Cancel after a restart.
     [JsonIgnore]
     public bool IsExecuting { get; set; }
@@ -101,6 +108,7 @@ public class QueryModel
 
         Result = result;
         ResultKind = kind;
+        ResultSql = ExecutedSql;
         IsExecuting = false;
         ExecutionEndTime = DateTimeOffset.Now;
     }
@@ -115,6 +123,7 @@ public class QueryModel
             Result = Result?.Clone(),
             ResultKind = ResultKind,
             ExecutedSql = ExecutedSql,
+            ResultSql = ResultSql,
             IsExecuting = !newId && IsExecuting,
             ConnectionId = ConnectionId,
             DatabaseName = DatabaseName,

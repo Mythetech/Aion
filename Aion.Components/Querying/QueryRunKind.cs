@@ -13,5 +13,11 @@ public enum QueryRunKind
     /// Only the actual plan, captured by running the statement in a transaction that is rolled back,
     /// whatever the tab's plan toggles say.
     /// </summary>
-    ExplainAnalyze
+    ExplainAnalyze,
+
+    /// <summary>
+    /// Loads rows for the app rather than as the user's run: joins the tab's open transaction, but never starts one
+    /// or captures a plan.
+    /// </summary>
+    Refresh
 }

@@ -25,6 +25,12 @@ public sealed class SqlServerDialect : SqlDialect
         );
         """;
 
+    public override string SetSavepoint(string name) => $"SAVE TRANSACTION {QuoteIdentifier(name)}";
+
+    public override string RollBackToSavepoint(string name) => $"ROLLBACK TRANSACTION {QuoteIdentifier(name)}";
+
+    public override string? ReleaseSavepoint(string name) => null;
+
     public override string SelectRows(string qualifiedTable, string? predicate = null, int? limit = null) =>
         $"SELECT {(limit is { } count ? $"TOP ({count.ToString(System.Globalization.CultureInfo.InvariantCulture)}) " : "")}* FROM {qualifiedTable}{WhereClause(predicate)};";
 }

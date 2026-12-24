@@ -22,6 +22,7 @@
 @implements Mythetech.Framework.Infrastructure.MessageBus.IConsumer<Aion.Components.Querying.Commands.FocusQuery>
 @implements Mythetech.Framework.Infrastructure.MessageBus.IConsumer<Aion.Components.Querying.Commands.CreateQuery>
 @implements Mythetech.Framework.Infrastructure.MessageBus.IConsumer<Aion.Components.Querying.Commands.RunQuery>
+@implements Mythetech.Framework.Infrastructure.MessageBus.IConsumer<Aion.Components.Querying.Commands.RefreshQueryResults>
 @implements Mythetech.Framework.Infrastructure.MessageBus.IConsumer<Aion.Components.Querying.Commands.GoToQueryPosition>
 @implements Mythetech.Framework.Infrastructure.MessageBus.IConsumer<Mythetech.Framework.Infrastructure.Settings.Events.SettingsModelChanged<Aion.Components.Settings.Domains.EditorSettings>>
 
@@ -160,7 +161,11 @@
     private string? RunBlockedReasonFor(QueryModel query) =>
         Connections.Connections.All(c => c.Id != query.ConnectionId) ? "Choose a connection"
         : string.IsNullOrEmpty(query.DatabaseName) ? "Choose a database"
+        : IsApplyingEdits(query) ? "Wait for the edits to be applied"
         : null;
+
+    // Edits applied in the tab's transaction use its session without being a run of this editor.
+    private bool IsApplyingEdits(QueryModel query) => query.IsExecuting && !_runningQueries.ContainsKey(query.Id);
 
     private bool CanExecuteQuery => RunBlockedReason == null;
     
@@ -195,6 +200,7 @@
         Bus.Subscribe<FocusQuery>(this);
         Bus.Subscribe<CreateQuery>(this);
         Bus.Subscribe<RunQuery>(this);
+        Bus.Subscribe<RefreshQueryResults>(this);
         Bus.Subscribe<GoToQueryPosition>(this);
         Bus.Subscribe<SettingsModelChanged<EditorSettings>>(this);
 
@@ -209,6 +215,7 @@
         Bus.Unsubscribe<FocusQuery>(this);
         Bus.Unsubscribe<CreateQuery>(this);
         Bus.Unsubscribe<RunQuery>(this);
+        Bus.Unsubscribe<RefreshQueryResults>(this);
         Bus.Unsubscribe<GoToQueryPosition>(this);
         Bus.Unsubscribe<SettingsModelChanged<EditorSettings>>(this);
 
@@ -449,6 +456,12 @@
             return;
         }
 
+        if (IsApplyingEdits(query))
+        {
+            await Bus.PublishAsync(new AddNotification("Wait for the edits to be applied, then run the query.", Severity.Info));
+            return;
+        }
+
         using var cancellation = new CancellationTokenSource();
         _runningQueries[query.Id] = cancellation;
 
@@ -482,6 +495,32 @@
                 ? (selection.StartLineNumber, selection.StartColumn)
                 : null, sourceText: fullText);
 
+            await RefreshErrorMarkerAsync();
+        }
+        finally
+        {
+            _runningQueries.Remove(query.Id);
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Loads a tab's rows for the app. A tab that is running a statement keeps it: these rows are not worth cancelling it.
+    /// </summary>
+    public async Task Consume(RefreshQueryResults message)
+    {
+        var query = message.Query;
+        if (_runningQueries.ContainsKey(query.Id) || query.IsExecuting || State.Queries.All(q => q.Id != query.Id)) return;
+
+        using var cancellation = new CancellationTokenSource();
+        _runningQueries[query.Id] = cancellation;
+
+        try
+        {
+            if (!await EnsurePasswordAsync(query) || cancellation.IsCancellationRequested) return;
+
+            var result = await Connections.ExecuteQueryAsync(query, message.Sql, QueryRunKind.Refresh, cancellation.Token);
+            State.SetResult(query, result, sourceText: message.Sql);
             await RefreshErrorMarkerAsync();
         }
         finally

@@ -384,4 +384,43 @@ public class QueryEditorRunTests : AionBunitContext
         prompt.Prompts.ShouldBe(1);
         await _provider.Received(1).ExecuteQueryAsync("db", Selected, Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task RefreshingATabsRows_RunsOnlyTheGivenSql_WhateverTheEditorHolds()
+    {
+        // Arrange
+        const string rows = "SELECT * FROM products";
+        var cut = Render<QueryEditor>();
+        InitializedEditor(cut);
+        _query.UseTransaction = true;
+        _providerResult.SetResult(new QueryResult());
+
+        // Act
+        await cut.InvokeAsync(() => _bus.PublishAsync(new RefreshQueryResults(_query, rows)));
+
+        // Assert
+        _executed.ShouldHaveSingleItem().ExecutedSql.ShouldBe(rows);
+        await _provider.Received(1).ExecuteQueryAsync("db", rows, Arg.Any<CancellationToken>());
+        await _provider.DidNotReceive().BeginTransactionAsync(Arg.Any<string>());
+        _query.Query.ShouldBe(Full);
+    }
+
+    [Fact]
+    public async Task RefreshingATabsRows_WhileItRunsAStatement_LeavesTheStatementRunning()
+    {
+        // Arrange
+        var cut = Render<QueryEditor>();
+        InitializedEditor(cut);
+        var run = cut.InvokeAsync(() => _bus.PublishAsync(new RunQuery()));
+        await _providerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Act
+        await cut.InvokeAsync(() => _bus.PublishAsync(new RefreshQueryResults(_query, "SELECT * FROM products")));
+
+        // Assert
+        _runToken.IsCancellationRequested.ShouldBeFalse();
+        _runsStarted.ShouldBe(1);
+        _providerResult.SetResult(new QueryResult());
+        await run;
+    }
 }

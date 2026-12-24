@@ -29,6 +29,8 @@ public class SqlServerTransactionTests(SqlServerContainerFixture server)
     : TransactionTestBase(new SqlServerProvider(NullLogger<SqlServerProvider>.Instance), server.ConnectionString),
         IClassFixture<SqlServerContainerFixture>
 {
+    protected override string DatabaseName => "master";
+
     [Fact]
     public async Task ErrorThatEndsTheTransaction_IsReported_AndLaterStatementsDoNotRun()
     {

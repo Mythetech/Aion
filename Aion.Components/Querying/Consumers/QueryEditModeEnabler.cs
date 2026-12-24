@@ -47,6 +47,12 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
             return;
         }
 
+        if (query.IsExecuting)
+        {
+            await _bus.PublishAsync(new AddNotification("Wait for the running statement to finish, then edit its rows.", Severity.Warning));
+            return;
+        }
+
         if (query.ConnectionId == null)
         {
             await _bus.PublishAsync(new AddNotification(
@@ -83,7 +89,8 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
             return;
         }
 
-        var parsed = EditableQueryParser.Parse(query.Query);
+        var sql = query.Query;
+        var parsed = EditableQueryParser.Parse(sql);
         if (parsed.Target == null)
         {
             await _bus.PublishAsync(new AddNotification($"{parsed.Error}.", Severity.Warning));
@@ -155,7 +162,7 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
                 IsEditMode = true
             };
 
-            await _bus.PublishAsync(new RunQuery());
+            await _bus.PublishAsync(new RefreshQueryResults(query, sql));
 
             // Re-running the query can end edit mode again, for example when the results lack the key columns.
             if (query.EditMetadata?.IsEditMode != true)

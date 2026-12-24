@@ -82,6 +82,15 @@ public abstract class SqlDialect
     /// </summary>
     public abstract string CreateTableTemplate();
 
+    /// <summary>Marks a point inside the open transaction that <see cref="RollBackToSavepoint"/> can return to.</summary>
+    public virtual string SetSavepoint(string name) => $"SAVEPOINT {QuoteIdentifier(name)}";
+
+    /// <summary>Undoes everything since the savepoint and leaves the transaction open.</summary>
+    public virtual string RollBackToSavepoint(string name) => $"ROLLBACK TO SAVEPOINT {QuoteIdentifier(name)}";
+
+    /// <summary>Forgets the savepoint and keeps what was done since, or null where the engine has no such statement.</summary>
+    public virtual string? ReleaseSavepoint(string name) => $"RELEASE SAVEPOINT {QuoteIdentifier(name)}";
+
     protected static string WhereClause(string? predicate) =>
         string.IsNullOrWhiteSpace(predicate) ? "" : $"\nWHERE {predicate}";
 

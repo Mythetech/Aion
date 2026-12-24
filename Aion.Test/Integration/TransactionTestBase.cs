@@ -1,5 +1,12 @@
+using Aion.Components.Connections;
+using Aion.Components.Querying;
+using Aion.Contracts.Connections;
 using Aion.Contracts.Database;
 using Aion.Contracts.Queries;
+using Aion.Test.TestDoubles;
+using Microsoft.Extensions.Logging.Abstractions;
+using Mythetech.Framework.Infrastructure.MessageBus;
+using NSubstitute;
 using Shouldly;
 
 namespace Aion.Test.Integration;
@@ -12,6 +19,7 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
 {
     protected IDatabaseProvider Provider { get; } = provider;
     protected string ConnectionString { get; } = connectionString;
+    protected abstract string DatabaseName { get; }
     protected string Table { get; } = $"t{Guid.NewGuid():N}";
 
     protected async Task<TransactionInfo> BeginWithTwoRowsAsync()
@@ -80,5 +88,30 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
         failed.TransactionEnded.ShouldBeFalse();
         await Provider.RollbackTransactionAsync(ConnectionString, transaction.Id);
         (await CountAsync()).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task GridEdits_JoinTheOpenTransaction_AndAFailedOneUndoesOnlyTheEdits()
+    {
+        // Arrange
+        await BeginWithTwoRowsAsync();
+        var factory = Substitute.For<IDatabaseProviderFactory>();
+        factory.GetProvider(Provider.DatabaseType).Returns(Provider);
+        var connection = new ConnectionModel { Name = "test", ConnectionString = ConnectionString, Type = Provider.DatabaseType };
+        var state = new ConnectionState(Substitute.For<IConnectionService>(), factory, Substitute.For<IMessageBus>(),
+            NullLogger<ConnectionState>.Instance, new ConnectionSecretStoreFake()) { Connections = [connection] };
+        var tab = new QueryModel { ConnectionId = connection.Id, DatabaseName = DatabaseName, UseTransaction = true };
+        (await state.ExecuteQueryAsync(tab, $"INSERT INTO {Table} (id, name) VALUES (3, 'typed')", CancellationToken.None)).Error.ShouldBeNull();
+
+        // Act
+        var kept = await state.ExecuteEditsInTransactionAsync(tab, [$"UPDATE {Table} SET name = 'edited' WHERE id = 1"], (_, result) => result.Error);
+        var failed = await state.ExecuteEditsInTransactionAsync(tab,
+            [$"DELETE FROM {Table} WHERE id = 1", $"INSERT INTO {Table} (id, name) VALUES (2, 'again')"], (_, result) => result.Error);
+
+        // Assert
+        kept.ShouldBeNull();
+        failed.ShouldNotBeNull().ShouldEndWith("None of the changes were kept, and the transaction is still open.");
+        (await state.CommitTransactionAsync(tab)).ShouldBeTrue();
+        (await RunAsync($"SELECT name FROM {Table} ORDER BY id")).Rows.Select(row => row["name"]).ShouldBe(["edited", "two", "typed"]);
     }
 }
