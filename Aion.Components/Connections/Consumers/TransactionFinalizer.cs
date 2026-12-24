@@ -32,7 +32,7 @@ public class TransactionFinalizer :
     /// </summary>
     public async Task Consume(DeleteQuery message)
     {
-        await _connectionState.AbandonTransactionAsync(message.Query,
+        await _connectionState.CloseTabAsync(message.Query,
             $"Rolled back the open transaction in \"{message.Query.Name}\" because its tab was closed.");
     }
 }

@@ -334,7 +334,11 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
         try
         {
             await using var cmd = new MySqlCommand(query, open.Connection, open.Transaction);
-            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+
+            // The driver stops watching the token once the statement is sent, so the server is told to stop it.
+            await using var stop = cancellationToken.Register(() => StopStatement(cmd));
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken)
+                                     ?? throw new OperationCanceledException(cancellationToken);
 
             await QueryResultReader.ReadAsync(reader, result, cancellationToken);
 
@@ -348,6 +352,8 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
         {
             if (!await RolledBackTransactionAsync(open, ex))
             {
+                if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+
                 result.SetError(MySqlErrors.ToQueryError(ex, query));
                 return result;
             }
@@ -358,6 +364,18 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
             result.SetError(MySqlErrors.ToQueryError(ex, query, $"{ex.Message} {EndedTransactionText.RolledBack("MySQL")}"));
             result.TransactionEnded = true;
             return result;
+        }
+    }
+
+    private void StopStatement(MySqlCommand cmd)
+    {
+        try
+        {
+            cmd.Cancel();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not cancel the running statement");
         }
     }
 

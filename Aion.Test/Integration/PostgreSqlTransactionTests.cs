@@ -22,6 +22,7 @@ public class PostgreSqlTransactionTests(PostgreSqlContainerFixture server)
     : TransactionTestBase(new PostgreSqlProvider(), server.ConnectionString), IClassFixture<PostgreSqlContainerFixture>
 {
     protected override string DatabaseName => "postgres";
+    protected override string StatementThatRunsForAMinute => "SELECT pg_sleep(60)";
 
     [Theory]
     [InlineData("END")]

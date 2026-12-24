@@ -72,6 +72,7 @@ public class MySqlTransactionTests(MySqlContainerFixture server)
         IClassFixture<MySqlContainerFixture>
 {
     protected override string DatabaseName => "test";
+    protected override string StatementThatRunsForAMinute => "SELECT SLEEP(60)";
 
     [Fact]
     public async Task Deadlock_ReportsTheTransactionItRolledBack()

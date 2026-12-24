@@ -30,6 +30,7 @@ public class SqlServerTransactionTests(SqlServerContainerFixture server)
         IClassFixture<SqlServerContainerFixture>
 {
     protected override string DatabaseName => "master";
+    protected override string StatementThatRunsForAMinute => "WAITFOR DELAY '00:01:00'";
 
     [Fact]
     public async Task ErrorThatEndsTheTransaction_IsReported_AndLaterStatementsDoNotRun()

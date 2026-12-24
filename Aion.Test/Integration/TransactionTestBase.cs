@@ -20,13 +20,19 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
     protected IDatabaseProvider Provider { get; } = provider;
     protected string ConnectionString { get; } = connectionString;
     protected abstract string DatabaseName { get; }
+    protected abstract string StatementThatRunsForAMinute { get; }
     protected string Table { get; } = $"t{Guid.NewGuid():N}";
 
     protected async Task<TransactionInfo> BeginWithTwoRowsAsync()
     {
+        await CreateTableWithTwoRowsAsync();
+        return await Provider.BeginTransactionAsync(ConnectionString);
+    }
+
+    private async Task CreateTableWithTwoRowsAsync()
+    {
         await RunAsync($"CREATE TABLE {Table} (id int NOT NULL PRIMARY KEY, name varchar(50))");
         await RunAsync($"INSERT INTO {Table} (id, name) VALUES (1, 'one'), (2, 'two')");
-        return await Provider.BeginTransactionAsync(ConnectionString);
     }
 
     protected async Task<QueryResult> RunAsync(string sql)
@@ -94,7 +100,7 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
     public async Task GridEdits_JoinTheOpenTransaction_AndAFailedOneUndoesOnlyTheEdits()
     {
         // Arrange
-        await BeginWithTwoRowsAsync();
+        await CreateTableWithTwoRowsAsync();
         var (state, tab) = OpenTab();
         (await state.ExecuteQueryAsync(tab, $"INSERT INTO {Table} (id, name) VALUES (3, 'typed')", CancellationToken.None)).Error.ShouldBeNull();
 
@@ -114,7 +120,7 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
     public async Task DeletingTheConnection_RollsBackItsTransactionAndFreesItsLocks()
     {
         // Arrange
-        await BeginWithTwoRowsAsync();
+        await CreateTableWithTwoRowsAsync();
         var (state, tab) = OpenTab();
         (await state.ExecuteQueryAsync(tab, $"DELETE FROM {Table} WHERE id = 1", CancellationToken.None)).Error.ShouldBeNull();
 
@@ -127,6 +133,24 @@ public abstract class TransactionTestBase(IDatabaseProvider provider, string con
         var update = await Provider.ExecuteQueryAsync(ConnectionString, $"UPDATE {Table} SET name = 'free' WHERE id = 1", lockTimeout.Token);
         update.Error.ShouldBeNull();
         update.RowsAffected.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ClosingATab_StopsItsLongStatementAndFreesItsLocks()
+    {
+        // Arrange
+        await CreateTableWithTwoRowsAsync();
+        var (state, tab) = OpenTab();
+        (await state.ExecuteQueryAsync(tab, $"DELETE FROM {Table} WHERE id = 1", CancellationToken.None)).Error.ShouldBeNull();
+        var running = state.ExecuteQueryAsync(tab, StatementThatRunsForAMinute, CancellationToken.None);
+        await Task.Delay(TimeSpan.FromSeconds(1));
+
+        // Act
+        await state.CloseTabAsync(tab, "closed");
+        await running.WaitAsync(TimeSpan.FromSeconds(20));
+
+        // Assert
+        (await CountAsync()).ShouldBe(2);
     }
 
     private (ConnectionState State, QueryModel Tab) OpenTab()

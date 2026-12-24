@@ -225,7 +225,8 @@ public class ConnectionState
             // Once a transaction is open every run in the tab joins it, even if the toggle was
             // switched off: running outside it could block on the tab's own locks.
             result = await provider.ExecuteInTransactionAsync(connectionString, sql, transaction.Id, cancellationToken);
-            if (result.Success)
+            // A statement that outlasted the wait to close its tab must not bring back a transaction that was rolled back.
+            if (result.Success && query.Transaction?.Id == transaction.Id)
             {
                 query.Transaction = transaction.WithStatementExecuted(result.RowsAffected);
             }
@@ -326,11 +327,11 @@ public class ConnectionState
         _openTransactions[transaction.Id] = new TransactionSession(query, connection.Id, query.DatabaseName, provider, connectionString);
         query.Transaction = transaction;
 
-        // Deleting a connection rolls back the transactions open at that moment, which this one was not yet.
-        if (!Connections.Contains(connection))
+        // Closing a tab or deleting a connection rolls back the transactions open at that moment, which this one was not yet.
+        if (SessionOf(query).IsClosed || !Connections.Contains(connection))
         {
             await RollBackAsync(query, transaction);
-            return "The connection was deleted.";
+            return "The tab was closed or its connection was deleted.";
         }
 
         _logger.LogInformation("Started transaction {TransactionId} for query {QueryId}", transaction.Id, query.Id);
@@ -371,7 +372,7 @@ public class ConnectionState
 
         var tabSession = SessionOf(query);
         using var running = tabSession.StartRun(CancellationToken.None);
-        (TransactionInfo Transaction, Guid ConnectionId)? ended = null;
+        (TransactionInfo? Transaction, Guid ConnectionId)? ended = null;
         try
         {
             using var turn = await tabSession.TakeTurnAsync(running.Token);
@@ -383,7 +384,7 @@ public class ConnectionState
                 if (failure != null || !query.HasOpenTransaction) return (query.HasOpenTransaction, failure);
 
                 failure = await ExecuteEditsAsync(query, statements, describeProblem,
-                    session => ended = (ForgetTransaction(query)!.Value, session.ConnectionId), running.Token);
+                    session => ended = (ForgetTransaction(query), session.ConnectionId), running.Token);
                 return (true, failure);
             }
             finally
@@ -393,12 +394,12 @@ public class ConnectionState
         }
         catch (OperationCanceledException)
         {
-            return (true, "The tab was closed.");
+            return (true, "The tab was closed or its connection was deleted.");
         }
         finally
         {
             await NotifyQueryChanged();
-            if (ended is { } end) await ReportEndedTransactionAsync(query, end.ConnectionId, end.Transaction, result: null);
+            if (ended is { Transaction: { } lost, ConnectionId: var id }) await ReportEndedTransactionAsync(query, id, lost, result: null);
         }
     }
 
@@ -447,6 +448,8 @@ public class ConnectionState
             for (var i = 0; i < statements.Count; i++)
             {
                 var result = await RunAsync(statements[i], cancellationToken);
+                if (!result.TransactionEnded) cancellationToken.ThrowIfCancellationRequested();
+
                 var problem = describeProblem(i, result)
                               ?? (result.TransactionEnded ? "The statement ended the transaction, so check which changes were kept." : null);
                 if (problem != null) return await AbandonAsync(result, problem);
@@ -459,8 +462,13 @@ public class ConnectionState
                 if (!released.Success) return await AbandonAsync(released, released.Error!);
             }
 
-            query.Transaction = progress;
+            if (query.Transaction?.Id == transaction.Id) query.Transaction = progress;
             return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Whoever cancelled is about to roll back the whole transaction.
+            throw;
         }
         catch (Exception ex)
         {
@@ -507,6 +515,7 @@ public class ConnectionState
     public async Task<bool> CommitTransactionAsync(QueryModel query)
     {
         if (query.Transaction is not { Status: TransactionStatus.Active } wanted) return false;
+        if (await IsStillRunningAsync(query)) return false;
 
         TransactionSession? session;
         TransactionInfo finished;
@@ -554,6 +563,7 @@ public class ConnectionState
     public async Task RollbackTransactionAsync(QueryModel query, string successMessage = "Transaction rolled back")
     {
         if (query.Transaction is not { Status: TransactionStatus.Active } wanted) return;
+        if (await IsStillRunningAsync(query)) return;
 
         (Guid ConnectionId, TransactionInfo Finished, string? Failure) end;
         using (await SessionOf(query).TakeTurnAsync(CancellationToken.None))
@@ -565,11 +575,33 @@ public class ConnectionState
         await ReportRollbackAsync(query, end, successMessage);
     }
 
+    // Waiting instead would end the transaction with changes the user has not seen the result of.
+    private async Task<bool> IsStillRunningAsync(QueryModel query)
+    {
+        if (!query.IsExecuting) return false;
+
+        await _messageBus.PublishAsync(new AddNotification(
+            "Wait for the running statement to finish, or cancel it, then end the transaction.", Severity.Info));
+        return true;
+    }
+
     /// <summary>
-    /// Rolls back whatever a tab has open or is about to open, stopping its running statement first. For a tab or a
-    /// connection that is going away, after which nobody could end the transaction.
+    /// Ends a closed tab's work: nothing starts on its session any more, and its open transaction is rolled back.
     /// </summary>
-    public async Task AbandonTransactionAsync(QueryModel query, string successMessage)
+    public async Task CloseTabAsync(QueryModel query, string rolledBackMessage)
+    {
+        SessionOf(query).Close();
+        await AbandonTransactionAsync(query, rolledBackMessage);
+    }
+
+    // Some drivers don't answer a cancel, and closing a tab must not wait for their statement.
+    private static readonly TimeSpan CancelPatience = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Rolls back the open transaction of a tab or connection that is going away, after which nobody could end it. Its
+    /// running statement is stopped first.
+    /// </summary>
+    private async Task AbandonTransactionAsync(QueryModel query, string successMessage)
     {
         if (!query.HasOpenTransaction && !query.UseTransaction) return;
 
@@ -577,7 +609,7 @@ public class ConnectionState
         await tabSession.CancelRunsAsync();
 
         (Guid ConnectionId, TransactionInfo Finished, string? Failure) end;
-        using (await tabSession.TakeTurnAsync(CancellationToken.None))
+        using (await tabSession.TakeLastTurnAsync(CancelPatience))
         {
             if (query.Transaction is not { Status: TransactionStatus.Active } transaction) return;
             end = await RollBackAsync(query, transaction);
@@ -627,8 +659,9 @@ public class ConnectionState
     /// <param name="result">What the statement that ended it returned, or null when its error is reported elsewhere.</param>
     private async Task ReportEndedTransactionAsync(QueryModel query, Guid connectionId, TransactionInfo transaction, QueryResult? result)
     {
-        await PublishFinishedAsync(query, connectionId, transaction.WithStatus(TransactionStatus.RolledBack), committed: false);
-        await _messageBus.PublishAsync(new AddNotification(result is { Error: null }
+        var outcomeUnknown = result is { Error: null };
+        await PublishFinishedAsync(query, connectionId, transaction.WithStatus(TransactionStatus.RolledBack), committed: false, outcomeUnknown);
+        await _messageBus.PublishAsync(new AddNotification(outcomeUnknown
             ? $"A statement in \"{query.Name}\" ended its transaction. Check your data to see whether its changes were kept."
             : $"The transaction in \"{query.Name}\" ended before you committed it. The result explains why.", Severity.Warning));
     }
@@ -641,9 +674,10 @@ public class ConnectionState
         return transaction;
     }
 
-    private async Task PublishFinishedAsync(QueryModel query, Guid connectionId, TransactionInfo finished, bool committed)
+    private async Task PublishFinishedAsync(
+        QueryModel query, Guid connectionId, TransactionInfo finished, bool committed, bool outcomeUnknown = false)
     {
-        await _messageBus.PublishAsync(new TransactionFinished(connectionId, query.Id, finished, committed));
+        await _messageBus.PublishAsync(new TransactionFinished(connectionId, query.Id, finished, committed) { IsOutcomeUnknown = outcomeUnknown });
         await NotifyQueryChanged();
     }
 

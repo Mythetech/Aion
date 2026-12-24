@@ -158,4 +158,76 @@ public class TabSessionTests
         _tab.HasOpenTransaction.ShouldBeFalse();
         _fixture.Notifications().Last().Message.ShouldContain("Check your data to see whether its changes were kept.");
     }
+
+    [Fact]
+    public async Task RunThatArrivesAfterItsTabClosed_OpensNoTransaction()
+    {
+        await new TransactionFinalizer(State).Consume(new DeleteQuery(_tab));
+
+        var late = await RunAsync();
+
+        late.Success.ShouldBeFalse();
+        await _fixture.Provider.DidNotReceive().BeginTransactionAsync(Arg.Any<string>());
+        _tab.HasOpenTransaction.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ClosingATab_ThatStoppedUsingTransactionsWhileOneStarted_StillRollsItBack()
+    {
+        // Arrange
+        var begin = new TaskCompletionSource<TransactionInfo>();
+        _fixture.Provider.BeginTransactionAsync(Arg.Any<string>()).Returns(begin.Task);
+        var transaction = new TransactionInfo();
+        var running = RunAsync();
+        _tab.UseTransaction = false;
+
+        // Act
+        var closing = new TransactionFinalizer(State).Consume(new DeleteQuery(_tab));
+        begin.SetResult(transaction);
+        await Task.WhenAll(running, closing);
+
+        // Assert
+        await _fixture.Provider.Received(1).RollbackTransactionAsync(Arg.Any<string>(), transaction.Id);
+        _fixture.ExecutedSql.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ClosingATab_WhoseDriverIgnoresTheCancel_StillRollsBack()
+    {
+        // Arrange
+        await RunAsync();
+        var stuck = new TaskCompletionSource<QueryResult>();
+        StatementsReturn(_ => stuck.Task);
+        var running = RunAsync();
+
+        // Act
+        await new TransactionFinalizer(State).Consume(new DeleteQuery(_tab)).WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Assert
+        await _fixture.Provider.Received(1).RollbackTransactionAsync(Arg.Any<string>(), Arg.Any<string>());
+        _tab.HasOpenTransaction.ShouldBeFalse();
+        stuck.SetResult(new QueryResult());
+        await running;
+        _tab.HasOpenTransaction.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Commit_WhileAStatementRuns_IsRefused_SoItsChangesAreNotSavedUnseen()
+    {
+        // Arrange
+        await RunAsync();
+        var statement = new TaskCompletionSource<QueryResult>();
+        StatementsReturn(_ => statement.Task);
+        var running = RunAsync();
+
+        // Act
+        var committed = await State.CommitTransactionAsync(_tab).WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert
+        committed.ShouldBeFalse();
+        statement.SetResult(new QueryResult());
+        await running;
+        await _fixture.Provider.DidNotReceive().CommitTransactionAsync(Arg.Any<string>(), Arg.Any<string>());
+        _tab.HasOpenTransaction.ShouldBeTrue();
+    }
 }
