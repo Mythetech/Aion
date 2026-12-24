@@ -81,6 +81,5 @@ internal sealed class LiteDBTransaction
     private void Work()
     {
         foreach (var work in _work.GetConsumingEnumerable()) work();
-        _work.Dispose();
     }
 }

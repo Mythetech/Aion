@@ -381,7 +381,10 @@ public class LiteDBProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
             throw new InvalidOperationException(TransactionNotOpenMessage);
         }
 
-        await transaction.EndAsync(db => db.Commit());
+        await transaction.EndAsync(db =>
+        {
+            if (!db.Commit()) throw new InvalidOperationException(TransactionNotOpenMessage);
+        });
     }
 
     public async Task RollbackTransactionAsync(string connectionString, string transactionId)
@@ -406,12 +409,15 @@ public class LiteDBProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
 
         var result = await transaction.RunAsync(db => ExecuteStatement(db, query, cancellationToken));
 
-        if (!result.Success && await transaction.HasEndedAsync())
+        if (await transaction.HasEndedAsync())
         {
             await RollbackTransactionAsync(connectionString, transactionId);
-            var end = EndedTransactionText.RolledBack("LiteDB");
-            result.SetError(result.ErrorDetail! with { Raw = $"{result.Error} {end}", Message = $"{result.ErrorDetail.Message} {end}" });
             result.TransactionEnded = true;
+            if (result.ErrorDetail is { } error)
+            {
+                var end = EndedTransactionText.RolledBack("LiteDB");
+                result.SetError(error with { Raw = $"{result.Error} {end}", Message = $"{error.Message} {end}" });
+            }
         }
 
         return result;

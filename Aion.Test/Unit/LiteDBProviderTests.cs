@@ -119,6 +119,7 @@ public sealed class LiteDBProviderTests : IDisposable
     [Theory]
     [InlineData("COMMIT")]
     [InlineData("ROLLBACK")]
+    [InlineData("REBUILD")]
     public async Task TypedTransactionEnd_IsRefusedAndTheTransactionStaysOpen(string sql)
     {
         var transaction = await _provider.BeginTransactionAsync(ConnectionString);

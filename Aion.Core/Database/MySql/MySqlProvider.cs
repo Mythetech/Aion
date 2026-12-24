@@ -15,6 +15,8 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
 {
     private const string TransactionNotOpenMessage = "This transaction is no longer open. Roll back to clear it.";
     private const int DeadlockErrorNumber = 1213;
+    private const int LockTableFullErrorNumber = 1206;
+    private const int LockWaitTimeoutErrorNumber = 1205;
 
     private readonly ILogger<MySqlProvider> _logger;
     private readonly ConcurrentDictionary<string, OpenTransaction> _activeTransactions = new();
@@ -342,20 +344,38 @@ public class MySqlProvider : IDatabaseProvider, IDatabaseIndexProvider, IDatabas
 
             return result;
         }
-        catch (Exception ex) when (ex is MySqlException { Number: DeadlockErrorNumber } || ex is not OperationCanceledException && open.HasEnded)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // MySQL rolls back the whole transaction on a deadlock or a lost session, and later statements would autocommit,
-            // so the connection is released rather than left looking like an open transaction.
+            if (!await RolledBackTransactionAsync(open, ex))
+            {
+                result.SetError(MySqlErrors.ToQueryError(ex, query));
+                return result;
+            }
+
+            // Later statements would autocommit, so the connection is released rather than left looking like an open transaction.
             await ReleaseAsync(transactionId);
 
             result.SetError(MySqlErrors.ToQueryError(ex, query, $"{ex.Message} {EndedTransactionText.RolledBack("MySQL")}"));
             result.TransactionEnded = true;
             return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+    }
+
+    private static async Task<bool> RolledBackTransactionAsync(OpenTransaction open, Exception error)
+    {
+        if (open.HasEnded) return true;
+
+        switch ((error as MySqlException)?.Number)
         {
-            result.SetError(MySqlErrors.ToQueryError(ex, query));
-            return result;
+            case DeadlockErrorNumber or LockTableFullErrorNumber:
+                return true;
+            case LockWaitTimeoutErrorNumber:
+                await using (var cmd = new MySqlCommand("SELECT @@innodb_rollback_on_timeout", open.Connection, open.Transaction))
+                {
+                    return Convert.ToBoolean(await cmd.ExecuteScalarAsync());
+                }
+            default:
+                return false;
         }
     }
 

@@ -12,11 +12,12 @@ internal static class SqlWords
     public const string Quoted = "'";
 
     public sealed record Syntax(bool NestedComments = false, bool Brackets = false, bool Backticks = false,
-        bool DollarQuotes = false, bool EscapeStrings = false, bool BackslashEscapes = false)
+        bool DollarQuotes = false, bool EscapeStrings = false, bool BackslashEscapes = false, bool MySqlComments = false)
     {
         public static readonly Syntax SqlServer = new(NestedComments: true, Brackets: true);
         public static readonly Syntax PostgreSql = new(NestedComments: true, DollarQuotes: true, EscapeStrings: true);
         public static readonly Syntax Sqlite = new(Brackets: true, Backticks: true);
+        public static readonly Syntax MySql = new(Backticks: true, BackslashEscapes: true, MySqlComments: true);
         public static readonly Syntax LiteDb = new(BackslashEscapes: true);
     }
 
@@ -27,10 +28,15 @@ internal static class SqlWords
         while (i < sql.Length)
         {
             var c = sql[i];
-            if (c == '-' && At(sql, i + 1) == '-')
+            if (StartsLineComment(sql, i, syntax))
             {
                 var newline = sql.IndexOfAny(['\n', '\r'], i);
                 i = newline < 0 ? sql.Length : newline + 1;
+            }
+            else if (syntax.MySqlComments && string.CompareOrdinal(sql, i, "/*!", 0, 3) == 0)
+            {
+                // The server runs what is inside, so its words count like any others.
+                i += 3;
             }
             else if (c == '/' && At(sql, i + 1) == '*')
             {
@@ -38,7 +44,7 @@ internal static class SqlWords
             }
             else if (c is '\'' or '"' || c == '`' && syntax.Backticks || c == '[' && syntax.Brackets)
             {
-                i = SkipQuoted(sql, i, c == '[' ? ']' : c, syntax.BackslashEscapes);
+                i = SkipQuoted(sql, i, c == '[' ? ']' : c, syntax.BackslashEscapes && c != '`');
                 words.Add(Quoted);
             }
             else if (c == '$' && syntax.DollarQuotes && DollarTag(sql, i) is { } tag)
@@ -55,7 +61,7 @@ internal static class SqlWords
             else if (IsWordChar(c))
             {
                 var start = i;
-                while (i < sql.Length && IsWordChar(sql[i])) i++;
+                while (i < sql.Length && IsWordChar(sql[i]) && !StartsLineComment(sql, i, syntax)) i++;
 
                 var word = sql[start..i].ToUpperInvariant();
                 if (word == "E" && syntax.EscapeStrings && At(sql, i) == '\'')
@@ -74,6 +80,11 @@ internal static class SqlWords
 
         return words;
     }
+
+    // MySQL reads 1--1 as arithmetic, and # as a comment even inside a word.
+    private static bool StartsLineComment(string sql, int index, Syntax syntax) =>
+        sql[index] == '-' && At(sql, index + 1) == '-' && (!syntax.MySqlComments || At(sql, index + 2) <= ' ')
+        || syntax.MySqlComments && sql[index] == '#';
 
     private static char At(string sql, int index) => index < sql.Length ? sql[index] : '\0';
 

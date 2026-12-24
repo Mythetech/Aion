@@ -14,6 +14,8 @@ public class TransactionStatementGuardTests
     [InlineData("BEGIN TRAN; DELETE FROM t; COMMIT; COMMIT;")]
     [InlineData("BEGIN TRANSACTION")]
     [InlineData("BEGIN DISTRIBUTED TRAN")]
+    [InlineData("IF @@TRANCOUNT = 0 BEGIN TRANSACTION; UPDATE t SET a = 1; COMMIT")]
+    [InlineData("IF @@TRANCOUNT = 0 BEGIN BEGIN TRAN END; UPDATE t SET a = 1; COMMIT")]
     [InlineData("/* a /* nested */ comment */ COMMIT")]
     [InlineData("SELECT 'it''s' COMMIT")]
     public void SqlServer_RefusesWhatEndsOrOutlivesTheTransaction(string sql) =>
@@ -23,6 +25,7 @@ public class TransactionStatementGuardTests
     [InlineData("SELECT 'COMMIT', \"COMMIT\", [ROLLBACK] -- COMMIT")]
     [InlineData("SELECT /* ROLLBACK */ committed FROM t")]
     [InlineData("SAVE TRAN sp; ROLLBACK TRAN sp;")]
+    [InlineData("IF 1 = 1 DELETE FROM t; BEGIN TRAN; DELETE FROM t; COMMIT")]
     [InlineData("ROLLBACK TRANSACTION [my savepoint]")]
     [InlineData("ROLLBACK TRANSACTION @name")]
     [InlineData("BEGIN TRY BEGIN TRAN; UPDATE t SET a = 1; COMMIT; END TRY BEGIN CATCH THROW; END CATCH")]

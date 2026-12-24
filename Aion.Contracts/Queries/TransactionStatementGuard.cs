@@ -33,8 +33,8 @@ public static class TransactionStatementGuard
         {
             switch (words[i])
             {
-                case "BEGIN" when IsTransactionWord(WordAt(words, i + 1))
-                                  || WordAt(words, i + 1) == "DISTRIBUTED" && IsTransactionWord(WordAt(words, i + 2)):
+                // One that only starts under a condition can't be counted on to take the COMMIT that follows.
+                case "BEGIN" when StartsTransaction(words, i) && !IsConditional(words, i):
                     nested++;
                     break;
                 case "COMMIT" when --nested < 0:
@@ -47,7 +47,37 @@ public static class TransactionStatementGuard
         return nested > 0 ? UnfinishedNestedTransactionMessage : null;
     }
 
+    private static bool StartsTransaction(IReadOnlyList<string> words, int begin) =>
+        IsTransactionWord(WordAt(words, begin + 1))
+        || WordAt(words, begin + 1) == "DISTRIBUTED" && IsTransactionWord(WordAt(words, begin + 2));
+
+    private static bool IsConditional(IReadOnlyList<string> words, int index)
+    {
+        for (var i = index - 1; i >= 0 && words[i] != SqlWords.Terminator; i--)
+        {
+            if (words[i] is "IF" or "ELSE" or "WHILE") return true;
+        }
+
+        return false;
+    }
+
     public static string? ForPostgreSql(string query) => ForStatements(SqlWords.Read(query, SqlWords.Syntax.PostgreSql));
+
+    /// <summary>
+    /// The statements of a MySQL script, as their bare words. A server can be set to treat a backslash in text as an
+    /// escape or not, which decides where the text ends, so the caller gets to check both readings.
+    /// </summary>
+    public static IEnumerable<IReadOnlyList<string>> ReadMySqlStatements(string query, bool backslashEscapes)
+    {
+        var words = SqlWords.Read(query, SqlWords.Syntax.MySql with { BackslashEscapes = backslashEscapes });
+        for (var start = 0; start < words.Count;)
+        {
+            var end = start;
+            while (end < words.Count && words[end] != SqlWords.Terminator) end++;
+            if (end > start) yield return words.Skip(start).Take(end - start).ToList();
+            start = end + 1;
+        }
+    }
 
     public static string? ForSqlite(string query) => ForStatements(SqlWords.Read(query, SqlWords.Syntax.Sqlite));
 
@@ -83,6 +113,8 @@ public static class TransactionStatementGuard
         "COMMIT" or "END" or "ABORT" => true,
         "ROLLBACK" => !statement.Take(3).Contains("TO"),
         "PREPARE" => WordAt(statement, 1) == "TRANSACTION",
+        // LiteDB reopens the whole file for this and drops the transaction without an error.
+        "REBUILD" => true,
         _ => false
     };
 
