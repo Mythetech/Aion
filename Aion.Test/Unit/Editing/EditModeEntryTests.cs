@@ -90,10 +90,12 @@ public class EditModeEntryTests
         source.ColumnMetadata.Single(c => c.IsForeignKey).ForeignKey!.ReferencedTable.ShouldBe("teams");
     }
 
-    private static async Task<(QueryModel Query, EditingFixture Fixture)> EnableFromQuery(string sql, bool supportsEditing = true)
+    private static async Task<(QueryModel Query, EditingFixture Fixture)> EnableFromQuery(
+        string sql, bool supportsEditing = true, Action<EditingFixture>? arrange = null)
     {
         var fixture = new EditingFixture(supportsEditing);
         LoadColumns(fixture, EditingFixture.UserColumns());
+        arrange?.Invoke(fixture);
         var queryState = CreateQueryState(fixture);
         var query = queryState.AddQuery("q");
         query.ConnectionId = fixture.Connection.Id;
@@ -117,6 +119,57 @@ public class EditModeEntryTests
         fixture.Published().OfType<RefreshQueryResults>().ShouldHaveSingleItem().ShouldBe(
             new RefreshQueryResults(query, "SELECT id, name FROM public.users WHERE id > 10"));
         fixture.Notifications().ShouldHaveSingleItem().Severity.ShouldBe(Severity.Success);
+    }
+
+    private static void AddAuditUsers(EditingFixture fixture)
+    {
+        fixture.Database.Tables = [new TableInfo("audit", "users"), .. fixture.Database.Tables];
+        fixture.Database.TableColumns["audit.users"] = EditingFixture.UserColumns();
+        fixture.Database.LoadedColumnTables.Add("audit.users");
+    }
+
+    [Fact]
+    public async Task EnableFromQuery_NameInSeveralSchemas_EditsTheTableTheServerReads()
+    {
+        var (query, _) = await EnableFromQuery("SELECT * FROM users", arrange: AddAuditUsers);
+
+        query.EditMetadata.ShouldNotBeNull().SourceSchema.ShouldBe("public");
+    }
+
+    [Fact]
+    public async Task EnableFromQuery_NameOfAViewInAnotherSchemaThanTheTable_IsRefused()
+    {
+        var (query, fixture) = await EnableFromQuery("SELECT * FROM users", arrange: fixture =>
+        {
+            AddAuditUsers(fixture);
+            fixture.Database.Tables.RemoveAll(t => t.Schema == "public");
+        });
+
+        query.EditMetadata.ShouldBeNull();
+        fixture.Published().OfType<RefreshQueryResults>().ShouldBeEmpty();
+        fixture.Notifications().ShouldHaveSingleItem().Severity.ShouldBe(Severity.Warning);
+    }
+
+    [Fact]
+    public async Task EnableFromQuery_NameThatCannotBeLookedUp_IsRefused()
+    {
+        var (query, fixture) = await EnableFromQuery("SELECT * FROM users", arrange: fixture => fixture.NameLookupError = "connection lost");
+
+        query.EditMetadata.ShouldBeNull();
+        fixture.Notifications().ShouldHaveSingleItem().Message.ShouldContain("connection lost");
+    }
+
+    [Fact]
+    public async Task EnableFromQuery_NamesDifferingOnlyByCase_EditsTheTableTheServerReads()
+    {
+        var (query, _) = await EnableFromQuery("SELECT * FROM public.users", arrange: fixture =>
+        {
+            fixture.Database.Tables = [new TableInfo("public", "Users"), .. fixture.Database.Tables];
+            fixture.Database.TableColumns["public.Users"] = EditingFixture.UserColumns();
+            fixture.Database.LoadedColumnTables.Add("public.Users");
+        });
+
+        query.EditMetadata.ShouldNotBeNull().SourceTable.ShouldBe("users");
     }
 
     [Theory]

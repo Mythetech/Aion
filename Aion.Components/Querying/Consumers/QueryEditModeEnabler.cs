@@ -97,7 +97,8 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
             return;
         }
 
-        var (schema, tableName, selectedColumns) = parsed.Target;
+        var tableName = parsed.Target.Table;
+        var selectedColumns = parsed.Target.Columns;
 
         try
         {
@@ -109,9 +110,16 @@ public class QueryEditModeEnabler : IConsumer<EnableEditModeFromQuery>
                 return;
             }
 
-            var matchedTable = database.Tables.FirstOrDefault(t =>
-                t.Name.Equals(tableName, StringComparison.OrdinalIgnoreCase) &&
-                (string.IsNullOrEmpty(schema) || t.Schema.Equals(schema, StringComparison.OrdinalIgnoreCase)));
+            var (found, lookupError) = await _connectionState.FindTableAsync(query, parsed.Target);
+            if (lookupError != null)
+            {
+                await _bus.PublishAsync(new AddNotification(
+                    $"Failed to enable edit mode: could not check which table '{parsed.Target.Name}' is. {lookupError}", Severity.Error));
+                return;
+            }
+
+            // A view or synonym is found too, but only a table can be edited.
+            var matchedTable = found == null ? null : database.Tables.FirstOrDefault(t => t.Schema == found.Schema && t.Name == found.Name);
 
             if (matchedTable == null)
             {

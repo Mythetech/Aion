@@ -25,6 +25,14 @@ public sealed class SqlServerDialect : SqlDialect
         );
         """;
 
+    public override string FindTable(string name) =>
+        $"""
+        SELECT s.name AS schema_name, o.name AS table_name
+        FROM sys.objects o
+        JOIN sys.schemas s ON s.schema_id = o.schema_id
+        WHERE o.object_id = OBJECT_ID({FormatString(name)});
+        """;
+
     public override string SetSavepoint(string name) => $"SAVE TRANSACTION {QuoteIdentifier(name)}";
 
     public override string RollBackToSavepoint(string name) => $"ROLLBACK TRANSACTION {QuoteIdentifier(name)}";

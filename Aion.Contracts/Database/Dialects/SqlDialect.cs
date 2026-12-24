@@ -82,6 +82,12 @@ public abstract class SqlDialect
     /// </summary>
     public abstract string CreateTableTemplate();
 
+    /// <summary>
+    /// Asks the server which table a name written in SQL means, as schema_name and table_name, with no row when there is
+    /// none. Null where a database has a single namespace, so the name alone decides.
+    /// </summary>
+    public virtual string? FindTable(string name) => null;
+
     /// <summary>Marks a point inside the open transaction that <see cref="RollBackToSavepoint"/> can return to.</summary>
     public virtual string SetSavepoint(string name) => $"SAVEPOINT {QuoteIdentifier(name)}";
 

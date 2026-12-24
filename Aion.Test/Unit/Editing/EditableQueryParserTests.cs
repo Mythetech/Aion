@@ -28,7 +28,17 @@ public class EditableQueryParserTests
         var result = EditableQueryParser.Parse(sql);
 
         result.Error.ShouldBeNull();
-        result.Target.ShouldBe(new EditableQueryTarget(expectedSchema, "users", null));
+        result.Target.ShouldNotBeNull();
+        (result.Target.Schema, result.Target.Table, result.Target.Columns).ShouldBe((expectedSchema, "users", null));
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM Users WHERE id = 1", "Users")]
+    [InlineData("SELECT * FROM \"Sales\" . \"my \"\"t\"", "\"Sales\".\"my \"\"t\"")]
+    [InlineData("SELECT * FROM [dbo].users", "[dbo].users")]
+    public void Parse_KeepsTheTableNameAsWritten(string sql, string expected)
+    {
+        EditableQueryParser.Parse(sql).Target!.Name.ShouldBe(expected);
     }
 
     [Theory]

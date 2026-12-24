@@ -1,3 +1,4 @@
+using Aion.Components.Connections;
 using Aion.Components.Querying.Editing;
 using Aion.Components.Querying.Events;
 using Aion.Components.Shared.Snackbar.Commands;
@@ -15,10 +16,12 @@ namespace Aion.Components.Querying.Consumers;
 /// </summary>
 public class QueryEditModeGuard : IConsumer<QueryExecuted>
 {
+    private readonly ConnectionState _connectionState;
     private readonly IMessageBus _bus;
 
-    public QueryEditModeGuard(IMessageBus bus)
+    public QueryEditModeGuard(ConnectionState connectionState, IMessageBus bus)
     {
+        _connectionState = connectionState;
         _bus = bus;
     }
 
@@ -33,7 +36,7 @@ public class QueryEditModeGuard : IConsumer<QueryExecuted>
 
         if (!metadata.IsEditMode)
         {
-            if (GetSourceChange(query, metadata, message.ExecutedSql) != null)
+            if (await GetSourceChangeAsync(query, metadata, message.ExecutedSql) != null)
             {
                 query.EditMetadata = null;
             }
@@ -41,7 +44,7 @@ public class QueryEditModeGuard : IConsumer<QueryExecuted>
             return;
         }
 
-        var exitReason = GetExitReason(query, metadata, message.ExecutedSql);
+        var exitReason = await GetExitReasonAsync(query, metadata, message.ExecutedSql);
         if (exitReason != null)
         {
             query.EditMetadata = null;
@@ -57,9 +60,9 @@ public class QueryEditModeGuard : IConsumer<QueryExecuted>
         }
     }
 
-    private static string? GetExitReason(QueryModel query, QueryEditMetadata metadata, string executedSql)
+    private async Task<string?> GetExitReasonAsync(QueryModel query, QueryEditMetadata metadata, string executedSql)
     {
-        if (GetSourceChange(query, metadata, executedSql) is { } sourceChange)
+        if (await GetSourceChangeAsync(query, metadata, executedSql) is { } sourceChange)
         {
             return sourceChange;
         }
@@ -82,7 +85,7 @@ public class QueryEditModeGuard : IConsumer<QueryExecuted>
     }
 
     // Why the rows no longer come from the metadata's table, or null while they still do.
-    private static string? GetSourceChange(QueryModel query, QueryEditMetadata metadata, string executedSql)
+    private async Task<string?> GetSourceChangeAsync(QueryModel query, QueryEditMetadata metadata, string executedSql)
     {
         if (query.ConnectionId != metadata.ConnectionId || query.DatabaseName != metadata.SourceDatabase)
         {
@@ -103,6 +106,25 @@ public class QueryEditModeGuard : IConsumer<QueryExecuted>
             return $"the query no longer reads from '{metadata.SourceTable}'";
         }
 
-        return null;
+        // A failed run shows no rows to edit, and its session may not be able to answer.
+        if (query.Result is not { Success: true })
+        {
+            return null;
+        }
+
+        var (table, error) = await _connectionState.FindTableAsync(query, target);
+        if (error != null)
+        {
+            return $"could not check which table '{target.Name}' is ({error})";
+        }
+
+        if (table == null)
+        {
+            return $"the query no longer reads from '{metadata.SourceTable}'";
+        }
+
+        return table.Name == metadata.SourceTable && table.Schema == (metadata.SourceSchema ?? "")
+            ? null
+            : $"'{target.Name}' now reads from '{table.DisplayName}'";
     }
 }

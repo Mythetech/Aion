@@ -5,7 +5,8 @@ namespace Aion.Components.Querying.Editing;
 /// <summary>
 /// The single table a query reads from, and the columns it selects (null for <c>*</c>).
 /// </summary>
-public record EditableQueryTarget(string? Schema, string Table, IReadOnlyList<string>? Columns);
+/// <param name="Name">The table's name as the query writes it, with its schema and quotes, for the server to look up.</param>
+public record EditableQueryTarget(string? Schema, string Table, IReadOnlyList<string>? Columns, string Name);
 
 public record EditableQueryParseResult(EditableQueryTarget? Target, string? Error)
 {
@@ -100,6 +101,7 @@ public static class EditableQueryParser
 
         string? schema = null;
         var table = tokens[position].Text;
+        var name = tokens[position].Raw;
         position++;
 
         if (IsSymbol(tokens, position, "."))
@@ -111,6 +113,7 @@ public static class EditableQueryParser
             }
             schema = table;
             table = tokens[position].Text;
+            name = $"{name}.{tokens[position].Raw}";
             position++;
         }
 
@@ -147,7 +150,7 @@ public static class EditableQueryParser
             }
         }
 
-        return new EditableQueryParseResult(new EditableQueryTarget(schema, table, columns), null);
+        return new EditableQueryParseResult(new EditableQueryTarget(schema, table, columns, name), null);
     }
 
     private static EditableQueryParseResult Fail(string error) => new(null, error);
@@ -208,7 +211,12 @@ public static class EditableQueryParser
         Symbol
     }
 
-    private readonly record struct Token(TokenKind Kind, string Text);
+    private readonly record struct Token(TokenKind Kind, string Text, string Raw)
+    {
+        public Token(TokenKind kind, string text) : this(kind, text, text)
+        {
+        }
+    }
 
     private static List<Token> Tokenize(string sql)
     {
@@ -260,6 +268,7 @@ public static class EditableQueryParser
             if (c == '\'' || c == '"' || c == '`' || c == '[')
             {
                 var close = c == '[' ? ']' : c;
+                var start = i;
                 i = ReadQuoted(sql, i, c, close, out var text);
 
                 // MySQL lets a backslash escape the closing quote of '...' and "..." while other engines do
@@ -269,7 +278,7 @@ public static class EditableQueryParser
                     throw new FormatException("Edit mode does not support quoted text containing backslashes");
                 }
 
-                tokens.Add(new Token(c == '\'' ? TokenKind.String : TokenKind.QuotedIdentifier, text));
+                tokens.Add(new Token(c == '\'' ? TokenKind.String : TokenKind.QuotedIdentifier, text, sql[start..i]));
                 continue;
             }
 

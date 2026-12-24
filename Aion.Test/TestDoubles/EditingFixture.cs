@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Aion.Components.Connections;
 using Aion.Components.Querying;
 using Aion.Components.Querying.Editing;
@@ -28,6 +29,19 @@ public sealed class EditingFixture
     public ConnectionModel Connection { get; }
     public DatabaseModel Database { get; }
     public List<string> ExecutedSql { get; } = [];
+
+    /// <summary>
+    /// The table the server reads for a name as SQL writes it. A name that is not listed does not exist.
+    /// </summary>
+    public Dictionary<string, TableInfo> TablesByName { get; } = new()
+    {
+        ["users"] = new TableInfo("public", "users"),
+        ["public.users"] = new TableInfo("public", "users"),
+        ["\"public\".\"users\""] = new TableInfo("public", "users")
+    };
+
+    /// <summary>Reported instead when the server can't say which table a name means.</summary>
+    public string? NameLookupError { get; set; }
 
     private readonly Queue<QueryResult> _results = new();
 
@@ -116,9 +130,21 @@ public sealed class EditingFixture
 
     private QueryResult Execute(string sql)
     {
+        if (sql.Contains("to_regclass(")) return LookUpTable(sql);
+
         ExecutedSql.Add(sql);
         if (sql.Contains("SAVEPOINT") || sql.StartsWith("SAVE TRAN") || sql.StartsWith("ROLLBACK TRAN")) return new QueryResult();
 
         return _results.Count > 0 ? _results.Dequeue() : new QueryResult { RowsAffected = 1 };
+    }
+
+    private QueryResult LookUpTable(string sql)
+    {
+        if (NameLookupError != null) return new QueryResult { Error = NameLookupError };
+
+        var name = Regex.Match(sql, @"to_regclass\('(.*?)'\)").Groups[1].Value;
+        return TablesByName.TryGetValue(name, out var table)
+            ? new QueryResult { Rows = [new Dictionary<string, object> { ["schema_name"] = table.Schema, ["table_name"] = table.Name }] }
+            : new QueryResult();
     }
 }

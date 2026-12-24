@@ -1,5 +1,6 @@
 using Mythetech.Framework.Infrastructure.MessageBus;
 using Aion.Components.Querying;
+using Aion.Components.Querying.Editing;
 using Aion.Components.Querying.Events;
 using Aion.Components.Shared.Snackbar;
 using Aion.Contracts.Connections;
@@ -663,6 +664,61 @@ public class ConnectionState
         database.LoadedColumnTables.Contains(new TableInfo(schema, table).DisplayName)
             ? Task.FromResult(SchemaLoadState.Loaded)
             : FetchColumnsAsync(connection, database, new TableInfo(schema, table));
+
+    /// <summary>
+    /// Which table a name in the tab's SQL means. Where the same name can exist in several schemas the server decides,
+    /// asked on the tab's own session because its search path applies there.
+    /// </summary>
+    /// <returns>The table, or null when there is none by that name; and why it could not be looked up, if it couldn't.</returns>
+    public async Task<(TableInfo? Table, string? Error)> FindTableAsync(QueryModel query, EditableQueryTarget target)
+    {
+        var connection = Connections.FirstOrDefault(c => c.Id == query.ConnectionId);
+        if (connection == null) return (null, "The connection no longer exists.");
+
+        var provider = GetProvider(connection.Type);
+        if ((provider as ISqlDialectProvider)?.Dialect.FindTable(target.Name) is not { } sql)
+        {
+            var database = connection.Databases.FirstOrDefault(d => d.Name == query.DatabaseName);
+            if (database == null) return (null, "The database is not listed.");
+
+            var state = await LoadTablesAsync(connection, database);
+            return state.IsFailed ? (null, state.Error) : (FindListedTable(database, target), null);
+        }
+
+        var transaction = query.Transaction is { Status: TransactionStatus.Active } open ? open : (TransactionInfo?)null;
+        var session = transaction is { } current ? FindSession(query, current) : null;
+
+        QueryResult result;
+        try
+        {
+            result = session != null
+                ? await session.Provider.ExecuteInTransactionAsync(session.ConnectionString, sql, transaction!.Value.Id, CancellationToken.None)
+                : await provider.ExecuteQueryAsync(
+                    provider.UpdateConnectionString(connection.ConnectionString, query.DatabaseName), sql, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not look up table {Table}", target.Name);
+            return (null, ex.Message);
+        }
+
+        if (result.TransactionEnded) await ReportEndedTransactionAsync(query, connection.Id);
+        if (!result.Success) return (null, result.Error);
+
+        return result.Rows.FirstOrDefault() is { } row
+            ? (new TableInfo($"{row["schema_name"]}", $"{row["table_name"]}"), null)
+            : (null, null);
+    }
+
+    // Names can differ only by case, so an exact match wins over the engine's usual case-insensitive one.
+    private static TableInfo? FindListedTable(DatabaseModel database, EditableQueryTarget target)
+    {
+        return Find(StringComparison.Ordinal) ?? Find(StringComparison.OrdinalIgnoreCase);
+
+        TableInfo? Find(StringComparison comparison) => database.Tables.FirstOrDefault(t =>
+            t.Name.Equals(target.Table, comparison)
+            && (string.IsNullOrEmpty(target.Schema) || t.Schema.Equals(target.Schema, comparison)));
+    }
 
     /// <summary>
     /// A table's columns, foreign keys included, loaded first when they are not yet. Null when the database is not
