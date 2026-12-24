@@ -40,10 +40,10 @@ public static class EditableQueryParser
     };
 
     // An expression follows these words, so a keyword after them is a column with that name, or part of FOR UPDATE.
+    // Only words SQL Server reserves, since any other could be a column that ends the statement.
     private static readonly HashSet<string> ExpressionStarts = new(StringComparer.OrdinalIgnoreCase)
     {
-        "WHERE", "AND", "OR", "NOT", "XOR", "BY", "IN", "IS", "LIKE", "ILIKE", "BETWEEN", "ESCAPE", "CASE", "WHEN", "THEN", "ELSE",
-        "FROM", "DIV", "MOD", "FOR"
+        "WHERE", "AND", "OR", "NOT", "BY", "IN", "IS", "LIKE", "BETWEEN", "ESCAPE", "CASE", "WHEN", "THEN", "ELSE", "FROM", "FOR", "KEY"
     };
 
     private const string SimpleSelectRequired =
@@ -180,7 +180,7 @@ public static class EditableQueryParser
     private static bool EndsExpression(Token token) => token.Kind switch
     {
         TokenKind.Word => !ExpressionStarts.Contains(token.Text),
-        TokenKind.Symbol => token.Text == ")",
+        TokenKind.Symbol => token.Text is ")" or ":",
         _ => true
     };
 

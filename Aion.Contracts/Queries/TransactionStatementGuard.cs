@@ -28,38 +28,76 @@ public static class TransactionStatementGuard
         var words = SqlWords.Read(query, SqlWords.Syntax.SqlServer);
         if (DefinesModule(words)) return null;
 
-        var nested = 0;
+        // How many BEGIN TRANSACTIONs still want their COMMIT, for the script and for each block inside it.
+        var blocks = new Stack<Block>([new Block(BlockKind.Plain)]);
+        var underCondition = false;
+        var neverCommitted = 0;
+
         for (var i = 0; i < words.Count; i++)
         {
             switch (words[i])
             {
-                // One that only starts under a condition can't be counted on to take the COMMIT that follows.
-                case "BEGIN" when StartsTransaction(words, i) && !IsConditional(words, i):
-                    nested++;
+                case "BEGIN" when StartsTransaction(words, i):
+                    // One that may be skipped can't be counted on to take a COMMIT outside its condition.
+                    if (underCondition) neverCommitted++;
+                    else blocks.Peek().Open++;
+                    underCondition = false;
                     break;
-                case "COMMIT" when --nested < 0:
-                    return Refusal("COMMIT");
+                case "BEGIN":
+                    blocks.Push(new Block(underCondition || WordAt(words, i + 1) == "CATCH" ? BlockKind.Conditional : BlockKind.Plain));
+                    underCondition = false;
+                    break;
+                case "CASE":
+                    blocks.Push(new Block(BlockKind.Case));
+                    break;
+                case "END" when blocks.Count > 1:
+                    var ended = blocks.Pop();
+                    if (ended.Kind == BlockKind.Conditional) neverCommitted += ended.Open;
+                    else blocks.Peek().Open += ended.Open;
+                    break;
+                case "COMMIT":
+                    if (blocks.FirstOrDefault(block => block.Open > 0) is not { } started) return Refusal("COMMIT");
+                    started.Open--;
+                    underCondition = false;
+                    break;
                 case "ROLLBACK" when !NamesSavepoint(words, i):
                     return Refusal("ROLLBACK");
+                case "IF" when !IsIfExistsClause(words, i):
+                case "WHILE":
+                case "ELSE" when blocks.Peek().Kind != BlockKind.Case:
+                    underCondition = true;
+                    break;
+                // The one statement a condition covers. SELECT and WITH can also be part of the condition itself.
+                case { } word when word == SqlWords.Terminator
+                                   || word is not ("SELECT" or "WITH" or "IF" or "ELSE" or "END") && TransactSqlStatementKeywords.Contains(word):
+                    underCondition = false;
+                    break;
             }
         }
 
-        return nested > 0 ? UnfinishedNestedTransactionMessage : null;
+        return neverCommitted + blocks.Sum(block => block.Open) > 0 ? UnfinishedNestedTransactionMessage : null;
+    }
+
+    private enum BlockKind
+    {
+        Plain,
+        Conditional,
+        Case
+    }
+
+    private sealed class Block(BlockKind kind)
+    {
+        public BlockKind Kind { get; } = kind;
+        public int Open { get; set; }
     }
 
     private static bool StartsTransaction(IReadOnlyList<string> words, int begin) =>
         IsTransactionWord(WordAt(words, begin + 1))
         || WordAt(words, begin + 1) == "DISTRIBUTED" && IsTransactionWord(WordAt(words, begin + 2));
 
-    private static bool IsConditional(IReadOnlyList<string> words, int index)
-    {
-        for (var i = index - 1; i >= 0 && words[i] != SqlWords.Terminator; i--)
-        {
-            if (words[i] is "IF" or "ELSE" or "WHILE") return true;
-        }
-
-        return false;
-    }
+    // DROP TABLE IF EXISTS, where nothing depends on the IF. IF EXISTS as a condition goes on with a query.
+    private static bool IsIfExistsClause(IReadOnlyList<string> words, int index) =>
+        WordAt(words, index + 1) == "EXISTS" && WordAt(words, index + 2) is not ("SELECT" or "WITH");
 
     public static string? ForPostgreSql(string query) => ForStatements(SqlWords.Read(query, SqlWords.Syntax.PostgreSql));
 

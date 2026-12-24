@@ -107,6 +107,8 @@ public class EditableQueryParserTests
     [InlineData("SELECT * FROM users ORDER BY id DESC INSERT INTO users VALUES (1)")]
     [InlineData("SELECT * FROM users ORDER BY id OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY MERGE users USING t ON 1 = 1 WHEN MATCHED THEN DELETE")]
     [InlineData("SELECT * FROM users WHERE id = 1 SELECT * FROM admins")]
+    [InlineData("SELECT * FROM users WHERE id = 1 retry: DELETE FROM users")]
+    [InlineData("SELECT * FROM users ORDER BY mod DELETE FROM users")]
     [InlineData("SELECT * FROM users WHERE id = 1 UNION SELECT * FROM admins")]
     [InlineData("SELECT * FROM users GROUP BY id")]
     [InlineData("SELECT * FROM users WHERE name = 'x\\' UNION SELECT * FROM admins --'")]
@@ -130,6 +132,8 @@ public class EditableQueryParserTests
     [InlineData("SELECT * FROM users WHERE CASE WHEN id = 1 THEN 1 ELSE 0 END = 1")]
     [InlineData("SELECT * FROM users ORDER BY id OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY")]
     [InlineData("SELECT * FROM users WHERE id = 1 FOR UPDATE")]
+    [InlineData("SELECT * FROM users WHERE id = 1 FOR NO KEY UPDATE")]
+    [InlineData("SELECT * FROM users WHERE id::text = '1'")]
     public void Parse_AcceptsNamesThatAreOnlyKeywordsElsewhere(string sql)
     {
         EditableQueryParser.Parse(sql).Error.ShouldBeNull();
