@@ -195,4 +195,50 @@ public class QueryEditModeGuardTests
         query.EditMetadata.ShouldNotBeNull();
         await _fixture.Provider.DidNotReceive().ExecuteQueryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
+
+    [Theory]
+    [InlineData("SELECT * FROM users", QueryResultKind.EstimatedPlan)]
+    [InlineData("SELECT * FROM orders", QueryResultKind.EstimatedPlan)]
+    [InlineData("SELECT * FROM users", QueryResultKind.ActualPlan)]
+    public async Task PlanRun_KeepsEditModeAndPendingChanges(string sql, QueryResultKind kind)
+    {
+        var query = CreateEditingQuery("SELECT * FROM users", "id", "name");
+        var editState = query.EditMetadata!.EditState;
+        editState.UpdateCell(0, "name", "changed", new Dictionary<string, object> { ["id"] = 1, ["name"] = "Ada" });
+        query.StartExecution(sql);
+        query.SetResult(new QueryResult(), kind);
+
+        await CreateSut().Consume(new QueryExecuted(query));
+
+        query.EditMetadata.ShouldNotBeNull();
+        editState.HasChanges.ShouldBeTrue();
+        _fixture.Published().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task PlanOfReadOnlyRows_KeepsTheirForeignKeyLinks()
+    {
+        var query = CreateReadOnlyQuery("SELECT * FROM users", "id", "name");
+        query.StartExecution("DELETE FROM users");
+        query.SetResult(new QueryResult(), QueryResultKind.EstimatedPlan);
+
+        await CreateSut().Consume(new QueryExecuted(query));
+
+        query.EditMetadata.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ExplainThatFails_KeepsPendingChanges()
+    {
+        var query = CreateEditingQuery("SELECT * FROM users", "id", "name");
+        var editState = query.EditMetadata!.EditState;
+        editState.UpdateCell(0, "name", "changed", new Dictionary<string, object> { ["id"] = 1, ["name"] = "Ada" });
+        query.StartExecution("SELECT * FORM users");
+        query.SetResult(new QueryResult { Error = "syntax error" });
+
+        await CreateSut().Consume(new QueryExecuted(query) { RunKind = QueryRunKind.Explain });
+
+        query.EditMetadata.ShouldNotBeNull();
+        editState.HasChanges.ShouldBeTrue();
+    }
 }

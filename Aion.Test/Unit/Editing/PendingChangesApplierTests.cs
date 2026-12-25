@@ -296,4 +296,74 @@ public class PendingChangesApplierTests
         _editState.HasChanges.ShouldBeTrue();
         _fixture.Notifications().ShouldHaveSingleItem().Severity.ShouldBe(Severity.Warning);
     }
+
+    [Fact]
+    public async Task EditMadeWhileChangesAreApplied_StaysPending()
+    {
+        Rename(0, "Ada Lovelace");
+        _fixture.Provider.ExecuteQueryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Rename(1, "Grace Hopper");
+                return new QueryResult { RowsAffected = 1 };
+            });
+
+        await CreateSut().Consume(new ApplyPendingChanges(_tab, _editState, _fixture.CreateEditableResult()));
+
+        _editState.PendingChanges.ShouldHaveSingleItem().RowIndex.ShouldBe(1);
+        _fixture.Published().OfType<RefreshQueryResults>().ShouldBeEmpty();
+        _fixture.Notifications().ShouldContain(n => n.Message.Contains("still pending"));
+    }
+
+    [Fact]
+    public async Task ChangesAppliedWhileThePlanIsShown_DoNotRunTheStatementThatWasPlanned()
+    {
+        Rename(0, "Ada Lovelace");
+        _tab.StartExecution("SELECT * FROM orders");
+        _tab.SetResult(new QueryResult(), QueryResultKind.EstimatedPlan);
+        var planned = _fixture.CreateEditableResult();
+        planned.Columns = [];
+        planned.Rows = [];
+
+        await CreateSut().Consume(new ApplyPendingChanges(_tab, _editState, planned));
+
+        _fixture.ExecutedSql.ShouldHaveSingleItem().ShouldStartWith("UPDATE");
+        _editState.HasChanges.ShouldBeFalse();
+        _fixture.Published().OfType<RefreshQueryResults>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ChangeUndoneWhileItIsApplied_IsReportedAsSaved()
+    {
+        Rename(0, "Ada Lovelace");
+        _fixture.Provider.ExecuteQueryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Rename(0, "Ada");
+                return new QueryResult { RowsAffected = 1 };
+            });
+
+        await CreateSut().Consume(new ApplyPendingChanges(_tab, _editState, _fixture.CreateEditableResult()));
+
+        _fixture.Notifications().ShouldContain(n => n.Severity == Severity.Warning && n.Message.Contains("already being saved"));
+        _fixture.Published().OfType<RefreshQueryResults>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task RowsKeptForALaterEdit_ShowTheValuesThatWereApplied()
+    {
+        Rename(0, "Ada Lovelace");
+        var shown = _fixture.CreateEditableResult();
+        _fixture.Provider.ExecuteQueryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Rename(1, "Grace Hopper");
+                return new QueryResult { RowsAffected = 1 };
+            });
+
+        await CreateSut().Consume(new ApplyPendingChanges(_tab, _editState, shown));
+
+        shown.Rows[0]["name"].ShouldBe("Ada Lovelace");
+        shown.Rows[1]["name"].ShouldBe("Grace");
+    }
 }

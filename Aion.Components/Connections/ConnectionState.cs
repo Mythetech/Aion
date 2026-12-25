@@ -172,7 +172,7 @@ public class ConnectionState
                     query.SetResult(result);
                 }
 
-                var executedEvent = new QueryExecuted(query);
+                var executedEvent = new QueryExecuted(query) { RunKind = kind };
                 if (result.TransactionEnded) ended = ForgetTransaction(query);
                 return (result, executedEvent, ended);
             }
@@ -180,7 +180,7 @@ public class ConnectionState
             {
                 result = new QueryResult { Error = "Query cancelled", Cancelled = true };
                 query.SetResult(result);
-                return (result, new QueryExecuted(query), null);
+                return (result, new QueryExecuted(query) { RunKind = kind }, null);
             }
         }
     }
