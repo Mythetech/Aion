@@ -7,8 +7,8 @@
     <PackageVersion Include="BlazorMonaco" Version="3.3.0" />
     <PackageVersion Include="ClosedXML" Version="0.105.0" />
     <PackageVersion Include="Mythetech.BlazorOverlayScrollbars" Version="1.0.3" />
-    <PackageVersion Include="Mythetech.Framework" Version="0.24.0" />
-    <PackageVersion Include="Mythetech.Framework.Desktop" Version="0.24.0" />
+    <PackageVersion Include="Mythetech.Framework" Version="0.24.3" />
+    <PackageVersion Include="Mythetech.Framework.Desktop" Version="0.24.4" />
     <PackageVersion Include="Z.Blazor.Diagrams" Version="3.0.4.1" />
     <!-- Aion.Core -->
     <PackageVersion Include="Hogimn.Sql.Formatter" Version="2.0.2" />
