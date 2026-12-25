@@ -201,85 +201,14 @@ public class LiteDBProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
 
     public Task<QueryResult> ExecuteQueryAsync(string connectionString, string query, CancellationToken cancellationToken)
     {
-        var result = new QueryResult();
-
         try
         {
             using var db = new LiteDatabase(connectionString);
-
-            var reader = db.Execute(query);
-
-            if (reader.HasValues)
-            {
-                var isFirstRow = true;
-
-                foreach (var value in reader.ToEnumerable())
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    if (value.IsDocument)
-                    {
-                        var doc = value.AsDocument;
-
-                        // Build columns from first document
-                        if (isFirstRow)
-                        {
-                            foreach (var key in doc.Keys)
-                            {
-                                result.Columns.Add(key);
-                            }
-                            isFirstRow = false;
-                        }
-
-                        var row = new Dictionary<string, object>();
-                        foreach (var col in result.Columns)
-                        {
-                            if (doc.ContainsKey(col))
-                            {
-                                row[col] = ConvertBsonValue(doc[col])!;
-                            }
-                            else
-                            {
-                                row[col] = null!;
-                            }
-                        }
-
-                        foreach (var key in doc.Keys)
-                        {
-                            if (!result.Columns.Contains(key))
-                            {
-                                result.Columns.Add(key);
-                                row[key] = ConvertBsonValue(doc[key])!;
-                            }
-                        }
-
-                        result.Rows.Add(row);
-                    }
-                    else
-                    {
-                        if (isFirstRow)
-                        {
-                            result.Columns.Add("Result");
-                            isFirstRow = false;
-                        }
-                        result.Rows.Add(new Dictionary<string, object>
-                        {
-                            ["Result"] = ConvertBsonValue(value)!
-                        });
-                    }
-                }
-            }
-
-            SetRowsAffected(query, result);
-            return Task.FromResult(result);
-        }
-        catch (OperationCanceledException)
-        {
-            result.Cancelled = true;
-            return Task.FromResult(result);
+            return Task.FromResult(ExecuteStatement(db, query, cancellationToken));
         }
         catch (Exception ex)
         {
+            var result = new QueryResult();
             result.SetError(LiteDBErrors.ToQueryError(ex, query));
             return Task.FromResult(result);
         }
@@ -456,6 +385,16 @@ public class LiteDBProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
                         {
                             row[col] = doc.ContainsKey(col) ? ConvertBsonValue(doc[col])! : null!;
                         }
+
+                        foreach (var key in doc.Keys)
+                        {
+                            if (!result.Columns.Contains(key))
+                            {
+                                result.Columns.Add(key);
+                                row[key] = ConvertBsonValue(doc[key])!;
+                            }
+                        }
+
                         result.Rows.Add(row);
                     }
                     else

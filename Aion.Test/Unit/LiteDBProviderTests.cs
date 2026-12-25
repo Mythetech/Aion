@@ -116,6 +116,19 @@ public sealed class LiteDBProviderTests : IDisposable
         await done.Task;
     }
 
+    [Fact]
+    public async Task ExecuteInTransaction_ShowsColumnsThatFirstAppearInLaterDocuments()
+    {
+        var transaction = await _provider.BeginTransactionAsync(ConnectionString);
+        await RunInAsync(transaction, "INSERT INTO products VALUES {_id: 1, name: 'Lamp'}, {_id: 2, name: 'Desk', price: 40}");
+
+        var result = await RunInAsync(transaction, "SELECT $ FROM products");
+        await _provider.RollbackTransactionAsync(ConnectionString, transaction.Id);
+
+        result.Columns.ShouldBe(["_id", "name", "price"]);
+        result.Rows.Select(row => row.GetValueOrDefault("price")).ShouldBe([null, 40]);
+    }
+
     [Theory]
     [InlineData("COMMIT")]
     [InlineData("ROLLBACK")]
