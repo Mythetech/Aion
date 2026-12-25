@@ -110,29 +110,10 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
 
     public async Task<List<ColumnInfo>> GetColumnsAsync(string connectionString, string database, string schema, string table)
     {
-        var rows = new List<SqliteTableInfoRow>();
-
         using var conn = new SqliteWasmConnection(BuildConnectionString(database));
         await conn.OpenAsync();
 
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = SqliteCatalogSql.TableInfo(table);
-
-        using (var reader = await cmd.ExecuteReaderAsync())
-        {
-            while (await reader.ReadAsync())
-            {
-                rows.Add(new SqliteTableInfoRow(
-                    Name: reader.GetString(1),
-                    DeclaredType: reader.GetString(2),
-                    NotNull: reader.GetInt32(3) != 0,
-                    DefaultValue: reader.IsDBNull(4) ? null : reader.GetString(4),
-                    PrimaryKeyPosition: reader.GetInt32(5),
-                    Hidden: reader.GetInt32(6)));
-            }
-        }
-
-        var columns = SqliteTableInfo.ToColumns(rows);
+        var columns = SqliteTableInfo.ToColumns(await ReadTableInfoAsync(conn, table));
 
         var foreignKeys = await GetForeignKeysAsync(connectionString, database, schema, table);
         foreach (var fk in foreignKeys)
@@ -147,27 +128,55 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
 
     public async Task<List<ForeignKeyInfo>> GetForeignKeysAsync(string connectionString, string database, string schema, string table)
     {
-        var foreignKeys = new List<ForeignKeyInfo>();
-
         using var conn = new SqliteWasmConnection(BuildConnectionString(database));
         await conn.OpenAsync();
 
+        var rows = new List<SqliteForeignKeyRow>();
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = SqliteCatalogSql.ForeignKeyList(table);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                rows.Add(new SqliteForeignKeyRow(
+                    Position: reader.GetInt32(1),
+                    ReferencedTable: reader.GetString(2),
+                    FromColumn: reader.GetString(3),
+                    ToColumn: reader.IsDBNull(4) ? null : reader.GetString(4)));
+            }
+        }
+
+        var referencedTables = new Dictionary<string, IReadOnlyList<SqliteTableInfoRow>>();
+        foreach (var referenced in rows.Where(row => row.ToColumn is null).Select(row => row.ReferencedTable).Distinct())
+        {
+            referencedTables[referenced] = await ReadTableInfoAsync(conn, referenced);
+        }
+
+        return SqliteForeignKeys.Resolve(table, rows, referencedTables);
+    }
+
+    private static async Task<List<SqliteTableInfoRow>> ReadTableInfoAsync(SqliteWasmConnection conn, string table)
+    {
+        var rows = new List<SqliteTableInfoRow>();
+
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = SqliteCatalogSql.ForeignKeyList(table);
+        cmd.CommandText = SqliteCatalogSql.TableInfo(table);
 
         using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            foreignKeys.Add(new ForeignKeyInfo
-            {
-                ConstraintName = $"fk_{table}_{reader.GetString(3)}",
-                ColumnName = reader.GetString(3),
-                ReferencedTable = reader.GetString(2),
-                ReferencedColumn = reader.GetString(4)
-            });
+            rows.Add(new SqliteTableInfoRow(
+                Name: reader.GetString(1),
+                DeclaredType: reader.GetString(2),
+                NotNull: reader.GetInt32(3) != 0,
+                DefaultValue: reader.IsDBNull(4) ? null : reader.GetString(4),
+                PrimaryKeyPosition: reader.GetInt32(5),
+                Hidden: reader.GetInt32(6)));
         }
 
-        return foreignKeys;
+        return rows;
     }
 
     public async Task<QueryResult> ExecuteQueryAsync(string connectionString, string query, CancellationToken cancellationToken)

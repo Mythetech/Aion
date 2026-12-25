@@ -549,6 +549,96 @@ public class QueryStateTests
     }
 
     [Fact]
+    public async Task SaveBeforeClosing_WritesTextTypedSinceTheLastSave()
+    {
+        // Arrange: the delay never passes, as when the app quits right after typing.
+        var state = new QueryState(_messageBus, _saveService, autoSaveDelay: TimeSpan.FromMinutes(5));
+        await state.InitializeAsync();
+        var query = state.Queries[0];
+        using var stop = new CancellationTokenSource();
+        var autoSave = state.SaveWhenEditsPauseAsync(stop.Token);
+        state.EditQueryText(query, "SELECT 1");
+
+        // Act
+        await state.SaveBeforeClosingAsync(TimeSpan.FromSeconds(5));
+
+        // Assert
+        await _saveService.Received(1).SaveQueryAsync(query);
+        query.IsDirty.ShouldBeFalse();
+        await StopAsync(stop, autoSave);
+    }
+
+    [Fact]
+    public async Task SaveBeforeClosing_WritesNothingWhenEveryChangeIsSaved()
+    {
+        // Arrange
+        var state = new QueryState(_messageBus, _saveService, autoSaveDelay: TimeSpan.Zero);
+        await state.InitializeAsync();
+        state.EditQueryText(state.Queries[0], "SELECT 1");
+        await state.SaveBeforeClosingAsync(TimeSpan.FromSeconds(5));
+        _saveService.ClearReceivedCalls();
+
+        // Act
+        await state.SaveBeforeClosingAsync(TimeSpan.FromSeconds(5));
+
+        // Assert
+        await _saveService.DidNotReceive().SaveQueryAsync(Arg.Any<QueryModel>());
+    }
+
+    [Fact]
+    public async Task SaveBeforeClosing_WhileAnAutoSaveIsStillWriting_SavesTheTabItself()
+    {
+        // Arrange
+        var state = new QueryState(_messageBus, _saveService, autoSaveDelay: TimeSpan.Zero);
+        await state.InitializeAsync();
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stuck = new TaskCompletionSource();
+        _saveService.SaveQueryAsync(Arg.Any<QueryModel>()).Returns(
+            _ => { writing.TrySetResult(); return stuck.Task; },
+            _ => Task.CompletedTask);
+        using var stop = new CancellationTokenSource();
+        var autoSave = state.SaveWhenEditsPauseAsync(stop.Token);
+        state.EditQueryText(state.Queries[0], "SELECT 1");
+        await writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Act
+        await state.SaveBeforeClosingAsync(TimeSpan.FromSeconds(5));
+
+        // Assert
+        await _saveService.Received(2).SaveQueryAsync(state.Queries[0]);
+        stuck.SetResult();
+        await StopAsync(stop, autoSave);
+    }
+
+    [Fact]
+    public async Task SaveBeforeClosing_BeforeTheSavedTabsAreLoaded_WritesNothing()
+    {
+        // Arrange
+        _state.EditQueryText(_state.Queries[0], "SELECT 1");
+
+        // Act
+        await _state.SaveBeforeClosingAsync(TimeSpan.FromSeconds(5));
+
+        // Assert
+        await _saveService.DidNotReceive().SaveQueryAsync(Arg.Any<QueryModel>());
+    }
+
+    [Fact]
+    public async Task SaveBeforeClosing_WhenStorageNeverAnswers_StopsWaiting()
+    {
+        // Arrange
+        await _state.InitializeAsync();
+        _saveService.SaveQueryAsync(Arg.Any<QueryModel>()).Returns(new TaskCompletionSource().Task);
+        _state.EditQueryText(_state.Queries[0], "SELECT 1");
+
+        // Act
+        var closing = _state.SaveBeforeClosingAsync(TimeSpan.FromMilliseconds(50));
+
+        // Assert
+        await closing.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task AutoSave_DoesNotRunBeforeTheSavedTabsAreLoaded()
     {
         // Arrange
