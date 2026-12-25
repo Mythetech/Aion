@@ -1,3 +1,6 @@
+// Its script and data bundle must come from the same version, which the CDN doesn't ensure without one in the URL.
+const PGLITE_URL = 'https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.6.4/dist/index.js';
+
 const instances = {};
 
 // Each database has one session, and a catalog read in a savepoint spans several statements on it, so every
@@ -34,7 +37,7 @@ function toRows(result) {
 export async function create(name) {
     if (instances[name]) return;
 
-    const { PGlite } = await import('https://cdn.jsdelivr.net/npm/@electric-sql/pglite/dist/index.js');
+    const { PGlite } = await import(PGLITE_URL);
     instances[name] = await PGlite.create(`idb://${name}`);
 }
 
