@@ -417,4 +417,41 @@ public class ResultsExporterTests
         row.Cell(8).Value.ShouldBe((XLCellValue)"1850-01-02");
         row.Cell(9).GetString().ShouldEndWith("… (40002 characters)");
     }
+
+    private static QueryResult ResultWithNumbersJsonLacks() => new()
+    {
+        Columns = ["low", "high", "missing"],
+        Rows = [new Dictionary<string, object> { ["low"] = double.NegativeInfinity, ["high"] = float.PositiveInfinity, ["missing"] = double.NaN }]
+    };
+
+    private static void ShouldNameTheNumbers(string? json)
+    {
+        json.ShouldNotBeNull();
+        json.ShouldContain("\"-Infinity\"");
+        json.ShouldContain("\"Infinity\"");
+        json.ShouldContain("\"NaN\"");
+    }
+
+    [Fact]
+    public async Task JsonExport_KeepsNumbersJsonLacks()
+    {
+        string? json = null;
+        _saveService.SaveFileAsync(Arg.Any<string>(), Arg.Do<string>(data => json = data)).Returns(true);
+
+        await CreateJsonExporter().Consume(new ExportResultsToJson(ResultWithNumbersJsonLacks()));
+
+        ShouldNameTheNumbers(json);
+    }
+
+    [Fact]
+    public async Task SelectedRowsJson_KeepsNumbersJsonLacks()
+    {
+        string? json = null;
+        _saveService.SaveFileAsync(Arg.Any<string>(), Arg.Do<string>(data => json = data)).Returns(true);
+        var result = ResultWithNumbersJsonLacks();
+
+        await CreateSelectedRowsExporter().Consume(new ExportSelectedRows(result.Rows, result.Columns, "Json"));
+
+        ShouldNameTheNumbers(json);
+    }
 }

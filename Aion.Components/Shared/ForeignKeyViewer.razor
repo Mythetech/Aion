@@ -1,4 +1,4 @@
-@using System.Text.Json
+@using Aion.Components.Querying.Results
 @using Aion.Components.ForeignKeys
 @using Aion.Components.RequestContextPanel
 @using Aion.Components.Theme
@@ -153,7 +153,7 @@
         }
         else
         {
-            _rowJson = JsonSerializer.Serialize(lookup.Row, new JsonSerializerOptions { WriteIndented = true });
+            _rowJson = ResultJson.Write(lookup.Row);
         }
 
         StateHasChanged();

@@ -12,7 +12,6 @@
 @using Aion.Contracts.Database
 @using Aion.Contracts.Queries
 @using Microsoft.JSInterop
-@using System.Text.Json
 @using MudBlazor.Services
 @using MudBlazor.State
 @using Mythetech.Framework.Infrastructure.MessageBus
@@ -970,7 +969,7 @@
         string json;
         try
         {
-            json = JsonSerializer.Serialize(row.Values);
+            json = ResultJson.Write(row.Values);
         }
         catch (NotSupportedException)
         {

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Aion.Components.Infrastructure.Commands;
 using Aion.Components.Querying.Commands;
 using Aion.Components.Querying.Results;
@@ -33,7 +32,7 @@ public class ResultClipboardHandler :
     public async Task Consume(CopyRowToClipboard message)
     {
         var text = message.Format.Equals("Json", StringComparison.OrdinalIgnoreCase)
-            ? FormatRowAsJson(message.Row)
+            ? ResultJson.Write(message.Row)
             : ResultCsv.Write(message.Headers ?? message.Columns, message.Columns, message.ColumnTypes, [message.Row]);
 
         await _bus.PublishAsync(new CopyToClipboard(text));
@@ -49,20 +48,10 @@ public class ResultClipboardHandler :
         }
 
         var text = message.Format.Equals("Json", StringComparison.OrdinalIgnoreCase)
-            ? FormatRowsAsJson(message.Rows)
+            ? ResultJson.Write(message.Rows)
             : ResultCsv.Write(message.Headers ?? message.Columns, message.Columns, message.ColumnTypes, message.Rows);
 
         await _bus.PublishAsync(new CopyToClipboard(text));
         await _bus.PublishAsync(new AddNotification($"{message.Rows.Count} row(s) copied to clipboard", Severity.Info));
-    }
-
-    private static string FormatRowAsJson(Dictionary<string, object> row)
-    {
-        return JsonSerializer.Serialize(row, new JsonSerializerOptions { WriteIndented = true });
-    }
-
-    private static string FormatRowsAsJson(List<Dictionary<string, object>> rows)
-    {
-        return JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true });
     }
 }

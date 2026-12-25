@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Mythetech.Framework.Infrastructure.Files;
 using Aion.Components.Querying.Commands;
 using Aion.Components.Querying.Results;
@@ -80,7 +79,7 @@ public class SelectedRowsExporter : IConsumer<ExportSelectedRows>
 
     private async Task ExportToJsonAsync(ExportSelectedRows message, string timestamp)
     {
-        var json = JsonSerializer.Serialize(message.Rows, new JsonSerializerOptions { WriteIndented = true });
+        var json = ResultJson.Write(message.Rows);
 
         var fileName = $"selected_rows_{timestamp}.json";
         var success = await _saveService.SaveFileAsync(fileName, json);
