@@ -175,6 +175,13 @@ namespace Aion.Desktop
                     DialogIcon.Error);
             };
 
+            var queryState = app.Services.GetRequiredService<QueryState>();
+            app.MainWindow.OnCloseRequested(async () =>
+            {
+                await queryState.SaveBeforeClosingAsync(TimeSpan.FromSeconds(3));
+                return true;
+            });
+
             app.Run();
 
             app.DisposeAsync().AsTask().GetAwaiter().GetResult();

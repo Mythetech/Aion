@@ -29,6 +29,8 @@ public class QueryState : IConsumer<QueryChanged>
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
     private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _autoSaving;
+    private int _changes;
+    private int _savedChanges;
 
     public event Action? StateChanged;
 
@@ -405,7 +407,30 @@ public class QueryState : IConsumer<QueryChanged>
         query.SavedQuery = text;
     }
 
-    private void RequestSave() => _saveRequests.Writer.TryWrite(true);
+    private void RequestSave()
+    {
+        _changes++;
+        _saveRequests.Writer.TryWrite(true);
+    }
+
+    /// <summary>
+    /// Writes the open tabs when they have changes storage doesn't have yet, for an app that is about to close.
+    /// Gives up after <paramref name="limit"/>, so storage that never answers can't keep the app open.
+    /// </summary>
+    public async Task SaveBeforeClosingAsync(TimeSpan limit)
+    {
+        // Until the saved tabs are loaded, the only tab is the default one, which must not be added to them.
+        if (!_loaded.Task.IsCompleted || _savedChanges == _changes) return;
+
+        try
+        {
+            await SaveOpenTabsAsync().WaitAsync(limit);
+        }
+        catch (TimeoutException ex)
+        {
+            _logger.LogWarning(ex, "The query tabs were not saved within {Limit} of closing", limit);
+        }
+    }
 
     /// <summary>
     /// Writes the open tabs each time edits pause, until cancelled. <see cref="QueryAutoSaver"/> runs it
@@ -442,6 +467,8 @@ public class QueryState : IConsumer<QueryChanged>
 
     private async Task SaveOpenTabsAsync()
     {
+        var changes = _changes;
+        var allSaved = true;
         var markCleared = false;
         foreach (var query in Queries.ToList())
         {
@@ -456,10 +483,13 @@ public class QueryState : IConsumer<QueryChanged>
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to save query tab {QueryId}", query.Id);
+                allSaved = false;
             }
 
             markCleared |= wasDirty && !query.IsDirty;
         }
+
+        if (allSaved) _savedChanges = Math.Max(_savedChanges, changes);
 
         // Most saves follow a change that was already announced; announcing them again would re-render
         // every view, such as the results grid, for nothing on screen.
