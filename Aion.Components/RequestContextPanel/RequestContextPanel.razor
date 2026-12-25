@@ -186,8 +186,10 @@
         StateHasChanged();
     }
 
-    private static string FormatJson(string json) =>
-        JsonSerializer.Serialize(JsonSerializer.Deserialize<dynamic>(json), new JsonSerializerOptions { WriteIndented = true });
+    // Any cell in braces opens here, so the text may be an array or a note rather than JSON.
+    private static string FormatJson(string text) => text.IsJson()
+        ? JsonSerializer.Serialize(JsonSerializer.Deserialize<JsonElement>(text), new JsonSerializerOptions { WriteIndented = true })
+        : text;
 
     protected async Task OpenJsonViewerDialog()
     {

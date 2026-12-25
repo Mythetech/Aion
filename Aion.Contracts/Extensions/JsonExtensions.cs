@@ -5,6 +5,24 @@ namespace Aion.Contracts.Extensions;
 
 public static class JsonExtensions
 {
+    private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
+
+    /// <summary>
+    /// Whether the text can be read as a JSON tree, which allows each property only once.
+    /// </summary>
+    public static bool IsJson(this string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text, Strict);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     public static string ParseNestedJson(this string compressed)
     {
         try
