@@ -353,4 +353,51 @@ public class InBrowserProviderTests
         result.Error.ShouldNotBeNull().ShouldContain("Commit and Rollback buttons");
         result.TransactionEnded.ShouldBeFalse();
     }
+
+    [Fact]
+    public void SqliteNumbersReturnedAsText_BecomeNumbersAgain()
+    {
+        var result = new QueryResult { Rows = [new() { ["id"] = "300", ["change"] = "-5", ["price"] = "1000", ["small"] = 7L, ["none"] = null! }] };
+        foreach (var (name, type) in new[] { ("id", "INTEGER"), ("change", "INTEGER"), ("price", "REAL"), ("small", "INTEGER"), ("none", "INTEGER") })
+            result.AddColumn(name, type);
+
+        SqliteWasmNumbers.Restore(result);
+
+        result.Rows[0].ShouldBe(new Dictionary<string, object> { ["id"] = 300L, ["change"] = -5L, ["price"] = 1000d, ["small"] = 7L, ["none"] = null! });
+    }
+
+    [Fact]
+    public void SqliteText_StaysText()
+    {
+        var result = new QueryResult { Rows = [new() { ["code"] = "300", ["mixed"] = "007" }] };
+        result.AddColumn("code", "TEXT");
+        result.AddColumn("mixed", "INTEGER");
+
+        SqliteWasmNumbers.Restore(result);
+
+        result.Rows[0].ShouldBe(new Dictionary<string, object> { ["code"] = "300", ["mixed"] = "007" });
+    }
+
+    [Fact]
+    public void SqliteNumbersInAColumnTheLibraryCallsText_BecomeNumbersAgain()
+    {
+        var result = new QueryResult { Rows = [new() { ["price"] = 12.5 }, new() { ["price"] = "500" }, new() { ["price"] = "n/a" }] };
+        result.AddColumn("price", "TEXT");
+
+        SqliteWasmNumbers.Restore(result);
+
+        result.Rows.Select(row => row["price"]).ShouldBe([12.5, 500L, "n/a"]);
+    }
+
+    [Fact]
+    public void SqliteIntegersReturnedAsDoubles_BecomeIntegersAgain()
+    {
+        var result = new QueryResult { Rows = [new() { ["at"] = 1734998400123456d, ["odd"] = 1.5 }] };
+        result.AddColumn("at", "INTEGER");
+        result.AddColumn("odd", "INTEGER");
+
+        SqliteWasmNumbers.Restore(result);
+
+        result.Rows[0].ShouldBe(new Dictionary<string, object> { ["at"] = 1734998400123456L, ["odd"] = 1.5 });
+    }
 }
