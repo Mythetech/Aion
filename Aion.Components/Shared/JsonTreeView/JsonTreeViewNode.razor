@@ -68,8 +68,8 @@ else if (Node is JsonArray jsonArray)
                 // Result cells serialize SQL NULL as the string "null", so it reads as null here too.
                 if (text == "null")
                     return @<JsonTreeViewItem Key="@key" Value="null" Icon="@AionIcons.JsonNull" />;
-                if (DateTime.TryParse(text, out var date))
-                    return @<JsonTreeViewItem Key="@key" Value="@date.ToString()" Icon="@AionIcons.JsonDate" />;
+                if (DateTime.TryParse(text, out _))
+                    return @<JsonTreeViewItem Key="@key" Value="@text" Icon="@AionIcons.JsonDate" />;
                 if (Guid.TryParse(text, out _))
                     return @<JsonTreeViewItem Key="@key" Value="@text" Icon="@AionIcons.Key" />;
                 return @<JsonTreeViewItem Key="@key" Value="@text" Icon="@AionIcons.JsonText" />;
