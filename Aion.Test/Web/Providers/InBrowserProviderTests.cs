@@ -355,6 +355,21 @@ public class InBrowserProviderTests
     }
 
     [Fact]
+    public async Task PGlite_ExecuteQueryAsync_Bytea_ComesBackAsBytes()
+    {
+        RunReturns("""
+            {"columns": ["data", "note"], "types": [17, 25], "rows": [["\\x48656c6c6f", "\\x48"], ["\\x", null]], "affectedRows": 0, "error": null}
+            """);
+        var provider = new PGliteProvider(_js.Runtime);
+
+        var result = await provider.ExecuteQueryAsync("pglite://shop", "SELECT data, note FROM files", CancellationToken.None);
+
+        result.Rows[0]["data"].ShouldBeOfType<byte[]>().ShouldBe("Hello"u8.ToArray());
+        result.Rows[0]["note"].ShouldBe(@"\x48");
+        result.Rows[1]["data"].ShouldBeOfType<byte[]>().ShouldBeEmpty();
+    }
+
+    [Fact]
     public void SqliteNumbersReturnedAsText_BecomeNumbersAgain()
     {
         var result = new QueryResult { Rows = [new() { ["id"] = "300", ["change"] = "-5", ["price"] = "1000", ["small"] = 7L, ["none"] = null! }] };
