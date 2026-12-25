@@ -1,6 +1,6 @@
-using System.Text.Json;
 using Mythetech.Framework.Infrastructure.Files;
 using Aion.Components.Querying.Commands;
+using Aion.Components.Querying.Results;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using Aion.Components.Shared.Snackbar.Commands;
 using Microsoft.Extensions.Logging;
@@ -36,8 +36,7 @@ public class JsonResultsExporter : IConsumer<ExportResultsToJson>
 
         try
         {
-            var options = new JsonSerializerOptions { WriteIndented = true };
-            var json = JsonSerializer.Serialize(result.Rows, options);
+            var json = ResultJson.Write(result.Rows);
 
             var fileName = $"query_results_{DateTime.Now:yyyyMMddHHmmss}.json";
             bool success = await _saveService.SaveFileAsync(fileName, json);

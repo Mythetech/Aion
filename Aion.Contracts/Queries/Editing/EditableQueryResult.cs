@@ -32,6 +32,22 @@ public class EditableQueryResult : QueryResult
             c.Name.Equals(columnName, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// Puts applied values into the rows, so undoing one later counts as a new change.
+    /// </summary>
+    public void TakeOver(IEnumerable<PendingChange> applied)
+    {
+        foreach (var change in applied)
+        {
+            if (change.NewValues == null || change.RowIndex < 0 || change.RowIndex >= Rows.Count) continue;
+
+            foreach (var column in change.GetModifiedColumns().ToList())
+            {
+                Rows[change.RowIndex][column] = change.NewValues[column]!;
+            }
+        }
+    }
+
     public static EditableQueryResult FromQueryResult(
         QueryResult result,
         string? sourceTable = null,

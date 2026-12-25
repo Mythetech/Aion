@@ -1,16 +1,31 @@
 @using Aion.Components.Connections.Services
+@using Aion.Web.Layout
 @using Aion.Web.Services
 
-<Routes />
+@if (_isOnlyTab == true)
+{
+    <Routes />
+}
+else if (_isOnlyTab == false)
+{
+    <AlreadyOpenPage />
+}
 
 @code {
+    [Inject] protected BrowserTabLock TabLock { get; set; } = default!;
     [Inject] protected StorageRestoreService RestoreService { get; set; } = default!;
     [Inject] protected IConnectionHealthMonitor HealthMonitor { get; set; } = default!;
 
+    // Unknown until the lock answers; the splash screen covers the page meanwhile.
+    private bool? _isOnlyTab;
+
     protected override async Task OnInitializedAsync()
     {
+        _isOnlyTab = await TabLock.TryClaimAsync();
+        if (_isOnlyTab == false) return;
+
+        StateHasChanged();
         await RestoreService.RestoreAsync();
         await HealthMonitor.StartAsync();
-        await base.OnInitializedAsync();
     }
 }

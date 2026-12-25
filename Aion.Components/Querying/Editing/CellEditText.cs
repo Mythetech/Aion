@@ -1,4 +1,3 @@
-using System.Globalization;
 using Aion.Components.Querying.Results;
 
 namespace Aion.Components.Querying.Editing;
@@ -14,13 +13,8 @@ public static class CellEditText
     /// </summary>
     public static string? From(object? value, string? columnType = null) => value switch
     {
-        null or DBNull => null,
-        string text => text,
-        DateTime { Kind: DateTimeKind.Utc } utc
-            => ResultValueFormatter.Display(new DateTimeOffset(utc), columnType, CultureInfo.InvariantCulture),
-        bool or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan
-            => ResultValueFormatter.Display(value, columnType, CultureInfo.InvariantCulture),
-        _ => ResultValueFormatter.Full(value, CultureInfo.InvariantCulture)
+        bool => ResultValueFormatter.Display(value),
+        _ => ResultValueFormatter.Full(value, columnType)
     };
 
     /// <summary>

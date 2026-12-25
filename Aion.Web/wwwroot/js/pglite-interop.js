@@ -1,3 +1,6 @@
+// Its script and data bundle must come from the same version, which the CDN doesn't ensure without one in the URL.
+const PGLITE_URL = 'https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.6.4/dist/index.js';
+
 const instances = {};
 
 // Each database has one session, and a catalog read in a savepoint spans several statements on it, so every
@@ -34,7 +37,7 @@ function toRows(result) {
 export async function create(name) {
     if (instances[name]) return;
 
-    const { PGlite } = await import('https://cdn.jsdelivr.net/npm/@electric-sql/pglite/dist/index.js');
+    const { PGlite } = await import(PGLITE_URL);
     instances[name] = await PGlite.create(`idb://${name}`);
 }
 
@@ -71,7 +74,7 @@ export function readInSavepoint(name, sql) {
     });
 }
 
-// Results shown in the grid keep PostgreSQL's own text for dates, times and JSON: as JS values, dates would
+// Results shown in the grid keep PostgreSQL's own text for bytes, dates, times and JSON: as JS values, dates would
 // cross into .NET as UTC ISO strings (shifting timestamps without a time zone and adding a time to plain dates)
 // and JSON would arrive as nested objects. A bigint beyond a JS number's exact range stays text, because
 // JSON cannot carry a BigInt.
@@ -81,8 +84,10 @@ const bigint = value => {
     return n >= BigInt(Number.MIN_SAFE_INTEGER) && n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : value;
 };
 const resultParsers = {
+    17: asText,
     20: bigint,
     114: asText,
+    1001: asText,
     1082: asText,
     1083: asText,
     1114: asText,

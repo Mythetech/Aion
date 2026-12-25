@@ -1,6 +1,6 @@
-using System.Text;
 using Mythetech.Framework.Infrastructure.Files;
 using Aion.Components.Querying.Commands;
+using Aion.Components.Querying.Results;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using Microsoft.Extensions.Logging;
 using Aion.Components.Shared.Snackbar.Commands;
@@ -36,18 +36,10 @@ public class CsvResultsExporter : IConsumer<ExportResultsToCsv>
 
         try
         {
-            var csv = new StringBuilder();
-            
-            csv.AppendLine(string.Join(",", result.Headers().Select(EscapeCsvField)));
-
-            foreach (var row in result.Rows)
-            {
-                var fields = result.Columns.Select(col => EscapeCsvField(row[col]?.ToString() ?? string.Empty));
-                csv.AppendLine(string.Join(",", fields));
-            }
+            var csv = ResultCsv.Write(result.Headers(), result.Columns, result.ColumnTypes, result.Rows);
 
             var fileName = $"query_results_{DateTime.Now:yyyyMMddHHmmss}.csv";
-            bool success = await _saveService.SaveFileAsync(fileName, csv.ToString());
+            bool success = await _saveService.SaveFileAsync(fileName, csv);
 
             if (!success)
             {
@@ -64,13 +56,4 @@ public class CsvResultsExporter : IConsumer<ExportResultsToCsv>
             await _bus.PublishAsync(new AddNotification("Failed to export results to CSV", Severity.Error));
         }
     }
-
-    private static string EscapeCsvField(string field)
-    {
-        if (field.Contains(",") || field.Contains("\"") || field.Contains("\n"))
-        {
-            return $"\"{field.Replace("\"", "\"\"")}\"";
-        }
-        return field;
-    }
-} 
+}

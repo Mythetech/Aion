@@ -27,7 +27,7 @@
             <MudSpacer/>
         }
 
-        <MudToggleGroup Value="@ViewMode" ValueChanged="OnViewModeChanged" T="string" Outlined="true" Color="Color.Primary" Delimiters="true" Size="Size.Small">
+        <MudToggleGroup Disabled="@(!_isJson)" Value="@ViewMode" ValueChanged="OnViewModeChanged" T="string" Outlined="true" Color="Color.Primary" Delimiters="true" Size="Size.Small">
             <MudToggleItem T="string" Value="@("pretty")">
                 <TooltipIcon Text="JSON (Tree)" Icon="@AionIcons.TreeJson" />
             </MudToggleItem>
@@ -41,7 +41,11 @@
     </MudStack>
 
     <div class="json-viewer-body">
-        @if (ViewMode.Equals("raw", StringComparison.OrdinalIgnoreCase))
+        @if (!_isJson)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true">This value isn't valid JSON, so it is shown as text.</MudAlert>
+        }
+        @if (!_isJson || ViewMode.Equals("raw", StringComparison.OrdinalIgnoreCase))
         {
             <pre>
                 <code>
@@ -51,7 +55,7 @@
         }
         else if (ViewMode.Equals("pretty", StringComparison.OrdinalIgnoreCase))
         {
-            <JsonTreeView @ref="_tree" Json="@Json.ParseNestedJson()" Dense="true" Hover="true" />
+            <JsonTreeView @ref="_tree" Json="@_nestedJson" Dense="true" Hover="true" />
         }
         else if (ViewMode.Equals("formatted", StringComparison.OrdinalIgnoreCase))
         {
@@ -71,6 +75,8 @@
     private bool _editorInitialized;
     private string? _formattedSource;
     private string? _formatted;
+    private string _nestedJson = "";
+    private bool _isJson = true;
     
     [Parameter] public string Json { get; set; } = "";
     [Parameter] public string ViewMode { get; set; } = "pretty";
@@ -113,14 +119,14 @@
     }
 
     // What's copied is what the formatted view shows; the tree and raw views both copy the JSON as it came.
-    private string CopyText => ViewMode.Equals("formatted", StringComparison.OrdinalIgnoreCase) ? FormattedJson() : Json;
+    private string CopyText => _isJson && ViewMode.Equals("formatted", StringComparison.OrdinalIgnoreCase) ? FormattedJson() : Json;
 
     private string FormattedJson()
     {
         if (_formattedSource == Json && _formatted != null)
             return _formatted;
 
-        using var document = JsonDocument.Parse(Json.ParseNestedJson());
+        using var document = JsonDocument.Parse(_nestedJson);
         _formatted = JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true });
         _formattedSource = Json;
         return _formatted;
@@ -149,9 +155,15 @@
             _tree.ReInitialize();
     }
 
+    protected override void OnParametersSet()
+    {
+        _nestedJson = Json.ParseNestedJson();
+        _isJson = Json.IsJson() && _nestedJson.IsJson();
+    }
+
     protected override async Task OnParametersSetAsync()
     {
-        if (ViewMode == "formatted" && _editorInitialized && _editor != null)
+        if (_isJson && ViewMode == "formatted" && _editorInitialized && _editor != null)
         {
             await SetEditorJson();
         }

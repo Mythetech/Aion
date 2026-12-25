@@ -286,4 +286,172 @@ public class ResultsExporterTests
         await _bus.Received(1).PublishAsync(Arg.Is<Aion.Components.Infrastructure.Commands.CopyToClipboard>(c =>
             c.Text.ReplaceLineEndings("\n") == "id,id\n1,2\n"));
     }
+
+    private static QueryResult TypedValues() => new()
+    {
+        Columns = ["id", "price", "made", "at", "data", "tags"],
+        ColumnTypes = ["integer", "numeric", "date", "timestamp", "bytea", "text[]"],
+        Rows =
+        [
+            new Dictionary<string, object>
+            {
+                ["id"] = 7,
+                ["price"] = 12.50m,
+                ["made"] = new DateTime(2024, 3, 4),
+                ["at"] = new DateTime(2024, 3, 4, 9, 15, 30, 250),
+                ["data"] = new byte[] { 0x0A, 0xFF },
+                ["tags"] = new[] { "red", "blue" }
+            }
+        ]
+    };
+
+    private const string TypedValuesAsCsv =
+        "id,price,made,at,data,tags\n7,12.50,2024-03-04,2024-03-04 09:15:30.25,0x0AFF,\"{red,blue}\"\n";
+
+    [Fact]
+    public async Task CsvExport_KeepsBinaryArrayAndTimeValues()
+    {
+        string? csv = null;
+        _saveService.SaveFileAsync(Arg.Any<string>(), Arg.Any<string>()).Returns(call => { csv = call.ArgAt<string>(1); return true; });
+
+        await CreateCsvExporter().Consume(new ExportResultsToCsv(TypedValues()));
+
+        csv.ShouldNotBeNull().ReplaceLineEndings("\n").ShouldBe(TypedValuesAsCsv);
+    }
+
+    [Fact]
+    public async Task SelectedRowsCsvExport_KeepsBinaryArrayAndTimeValues()
+    {
+        string? csv = null;
+        _saveService.SaveFileAsync(Arg.Any<string>(), Arg.Any<string>()).Returns(call => { csv = call.ArgAt<string>(1); return true; });
+        var result = TypedValues();
+
+        await CreateSelectedRowsExporter().Consume(
+            new ExportSelectedRows(result.Rows, result.Columns, "Csv", ColumnTypes: result.ColumnTypes));
+
+        csv.ShouldNotBeNull().ReplaceLineEndings("\n").ShouldBe(TypedValuesAsCsv);
+    }
+
+    [Fact]
+    public async Task CopiedRows_KeepBinaryArrayAndTimeValues()
+    {
+        var result = TypedValues();
+        var handler = new ResultClipboardHandler(_bus);
+
+        await handler.Consume(new CopyRowToClipboard(result.Rows[0], result.Columns, "Csv", ColumnTypes: result.ColumnTypes));
+        await handler.Consume(new CopySelectedRowsToClipboard(result.Rows, result.Columns, "Csv", ColumnTypes: result.ColumnTypes));
+
+        await _bus.Received(2).PublishAsync(Arg.Is<Aion.Components.Infrastructure.Commands.CopyToClipboard>(c =>
+            c.Text.ReplaceLineEndings("\n") == TypedValuesAsCsv));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExcelExport_WritesNumbersAndDates_AndReadableTextForTheRest(bool selectedRows)
+    {
+        // Arrange
+        byte[]? data = null;
+        _saveService.SaveFileAsync(Arg.Any<string>(), Arg.Any<byte[]>()).Returns(call => { data = call.ArgAt<byte[]>(1); return true; });
+        var result = TypedValues();
+
+        // Act
+        if (selectedRows)
+            await CreateSelectedRowsExporter().Consume(new ExportSelectedRows(result.Rows, result.Columns, "Excel", ColumnTypes: result.ColumnTypes));
+        else
+            await CreateExcelExporter().Consume(new ExportResultsToExcel(result));
+
+        // Assert
+        var sheet = OpenWorksheet(data.ShouldNotBeNull());
+        sheet.Cell(2, 1).Value.ShouldBe((XLCellValue)7);
+        sheet.Cell(2, 2).Value.ShouldBe((XLCellValue)12.5);
+        sheet.Cell(2, 3).GetDateTime().ShouldBe(new DateTime(2024, 3, 4));
+        sheet.Cell(2, 3).GetFormattedString().ShouldBe("2024-03-04");
+        sheet.Cell(2, 4).GetDateTime().ShouldBe(new DateTime(2024, 3, 4, 9, 15, 30, 250));
+        sheet.Cell(2, 5).GetString().ShouldBe("0x0AFF");
+        sheet.Cell(2, 6).GetString().ShouldBe("{red,blue}");
+    }
+
+    [Fact]
+    public async Task ExcelExport_LeavesAsText_WhatExcelWouldRound_AndShortensWhatDoesNotFitACell()
+    {
+        // Arrange
+        byte[]? data = null;
+        _saveService.SaveFileAsync(Arg.Any<string>(), Arg.Any<byte[]>()).Returns(call => { data = call.ArgAt<byte[]>(1); return true; });
+        var result = new QueryResult
+        {
+            Columns = ["big", "exact", "micros", "utc", "code", "amount", "nan", "early", "blob", "long"],
+            ColumnTypes = ["bigint", "numeric", "timestamp", "timestamptz", "text", "numeric", "double", "date", "bytea", "bigint"],
+            Rows =
+            [
+                new Dictionary<string, object>
+                {
+                    ["big"] = 1234567890123456789L,
+                    ["exact"] = 1234567890.12345678m,
+                    ["micros"] = new DateTime(2024, 3, 4, 9, 15, 30).AddTicks(1234560),
+                    ["utc"] = new DateTime(2024, 3, 4, 9, 15, 30, DateTimeKind.Utc),
+                    ["code"] = "007",
+                    ["amount"] = "259.97",
+                    ["nan"] = double.NaN,
+                    ["early"] = new DateTime(1850, 1, 2),
+                    ["blob"] = new byte[20_000],
+                    ["long"] = 123456789012L
+                }
+            ]
+        };
+
+        // Act
+        await CreateExcelExporter().Consume(new ExportResultsToExcel(result));
+
+        // Assert
+        var row = OpenWorksheet(data.ShouldNotBeNull()).Row(2);
+        row.Cell(1).Value.ShouldBe((XLCellValue)"1234567890123456789");
+        row.Cell(2).Value.ShouldBe((XLCellValue)"1234567890.12345678");
+        row.Cell(3).Value.ShouldBe((XLCellValue)"2024-03-04 09:15:30.123456");
+        row.Cell(4).Value.ShouldBe((XLCellValue)"2024-03-04 09:15:30 +00:00");
+        row.Cell(5).Value.ShouldBe((XLCellValue)"007");
+        row.Cell(6).Value.IsNumber.ShouldBeTrue();
+        row.Cell(6).Value.GetNumber().ShouldBe(259.97, 1e-9);
+        row.Cell(10).Style.NumberFormat.Format.ShouldBe("0");
+        row.Cell(7).Value.ShouldBe((XLCellValue)"NaN");
+        row.Cell(8).Value.ShouldBe((XLCellValue)"1850-01-02");
+        row.Cell(9).GetString().ShouldEndWith("… (40002 characters)");
+    }
+
+    private static QueryResult ResultWithNumbersJsonLacks() => new()
+    {
+        Columns = ["low", "high", "missing"],
+        Rows = [new Dictionary<string, object> { ["low"] = double.NegativeInfinity, ["high"] = float.PositiveInfinity, ["missing"] = double.NaN }]
+    };
+
+    private static void ShouldNameTheNumbers(string? json)
+    {
+        json.ShouldNotBeNull();
+        json.ShouldContain("\"-Infinity\"");
+        json.ShouldContain("\"Infinity\"");
+        json.ShouldContain("\"NaN\"");
+    }
+
+    [Fact]
+    public async Task JsonExport_KeepsNumbersJsonLacks()
+    {
+        string? json = null;
+        _saveService.SaveFileAsync(Arg.Any<string>(), Arg.Do<string>(data => json = data)).Returns(true);
+
+        await CreateJsonExporter().Consume(new ExportResultsToJson(ResultWithNumbersJsonLacks()));
+
+        ShouldNameTheNumbers(json);
+    }
+
+    [Fact]
+    public async Task SelectedRowsJson_KeepsNumbersJsonLacks()
+    {
+        string? json = null;
+        _saveService.SaveFileAsync(Arg.Any<string>(), Arg.Do<string>(data => json = data)).Returns(true);
+        var result = ResultWithNumbersJsonLacks();
+
+        await CreateSelectedRowsExporter().Consume(new ExportSelectedRows(result.Rows, result.Columns, "Json"));
+
+        ShouldNameTheNumbers(json);
+    }
 }

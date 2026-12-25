@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Globalization;
 using System.Numerics;
 
@@ -51,19 +52,26 @@ public static class ResultValueFormatter
             TimeOnly time => time.ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture),
             TimeSpan span => span.ToString("c", CultureInfo.InvariantCulture),
             byte[] bytes => FormatBinary(bytes),
+            Array or BitArray => Full(value, columnType),
             IFormattable formattable => formattable.ToString(null, provider),
             _ => value.ToString()
         };
     }
 
     /// <summary>
-    /// The value with every digit, as Copy Cell and the exports write it.
+    /// The whole value, as Copy Cell and the exports write it: every digit, byte and item, a date's offset, and the
+    /// same text in every region, so another program or database can read it back.
     /// </summary>
-    public static string? Full(object? value, IFormatProvider? provider = null) => value switch
+    public static string? Full(object? value, string? columnType = null) => value switch
     {
         null or DBNull => null,
         string text => text,
-        IFormattable formattable => formattable.ToString(null, provider ?? CultureInfo.CurrentCulture),
+        byte[] bytes => $"0x{Convert.ToHexString(bytes)}",
+        DateTime { Kind: DateTimeKind.Utc } utc => Display(new DateTimeOffset(utc)),
+        DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan => Display(value, columnType, CultureInfo.InvariantCulture),
+        Array array => FormatArray(array),
+        BitArray bits => string.Concat(bits.Cast<bool>().Select(bit => bit ? '1' : '0')),
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
         _ => value.ToString()
     };
 
@@ -130,6 +138,49 @@ public static class ResultValueFormatter
             return value.ToString(SignificantFormat, provider);
 
         return value.ToString(FixedFormat, provider);
+    }
+
+    // PostgreSQL's own array text, so an edited array can be written back.
+    private static string FormatArray(Array array)
+    {
+        var items = array.GetEnumerator();
+        return FormatDimension(0);
+
+        string FormatDimension(int dimension) =>
+            "{" + string.Join(',', Enumerable.Range(0, array.GetLength(dimension))
+                .Select(_ => dimension < array.Rank - 1 ? FormatDimension(dimension + 1) : NextItem())) + "}";
+
+        string NextItem()
+        {
+            items.MoveNext();
+            return items.Current is Array nested and not byte[] ? FormatArray(nested) : FormatItem(items.Current);
+        }
+    }
+
+    private static string FormatItem(object? item)
+    {
+        if (item is null or DBNull)
+            return "NULL";
+
+        var text = item switch
+        {
+            byte[] bytes => $"\\x{Convert.ToHexString(bytes)}",
+            TimeSpan span => FormatInterval(span),
+            _ => Full(item) ?? ""
+        };
+        var plain = text.Length > 0
+                    && !text.Equals("NULL", StringComparison.OrdinalIgnoreCase)
+                    && !text.Any(c => c is '{' or '}' or ',' or '"' or '\\' || char.IsWhiteSpace(c));
+        return plain ? text : $"\"{text.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+    }
+
+    // PostgreSQL doesn't read .NET's day prefix, as in 1.02:03:04, so days are written as hours.
+    private static string FormatInterval(TimeSpan span)
+    {
+        var sign = span < TimeSpan.Zero ? "-" : "";
+        var duration = span.Duration();
+        var withinHour = new TimeSpan(duration.Ticks % TimeSpan.TicksPerHour).ToString("c", CultureInfo.InvariantCulture)[2..];
+        return string.Create(CultureInfo.InvariantCulture, $"{sign}{(long)duration.TotalHours:00}{withinHour}");
     }
 
     private static string FormatBinary(byte[] bytes)

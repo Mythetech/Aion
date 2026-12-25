@@ -29,7 +29,7 @@ public class QueryEditModeGuard : IConsumer<QueryExecuted>
     {
         var query = message.Query;
         var metadata = query.EditMetadata;
-        if (metadata == null)
+        if (metadata == null || OnlyPlanned(message))
         {
             return;
         }
@@ -59,6 +59,10 @@ public class QueryEditModeGuard : IConsumer<QueryExecuted>
                 "Pending edits were discarded because the query ran again.", Severity.Warning));
         }
     }
+
+    // A plan loads no other rows, so what was entered for the earlier ones still applies.
+    private static bool OnlyPlanned(QueryExecuted message) =>
+        message.ResultKind != QueryResultKind.Results || message.RunKind is QueryRunKind.Explain or QueryRunKind.ExplainAnalyze;
 
     private async Task<string?> GetExitReasonAsync(QueryModel query, QueryEditMetadata metadata, string executedSql)
     {

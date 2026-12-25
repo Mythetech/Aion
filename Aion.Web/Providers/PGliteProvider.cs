@@ -229,7 +229,7 @@ public class PGliteProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
                 foreach (var value in row.EnumerateArray())
                 {
                     if (ordinal < keys.Count)
-                        values[keys[ordinal]] = ToValue(value);
+                        values[keys[ordinal]] = ToValue(value, result.ColumnType(ordinal));
                     ordinal++;
                 }
 
@@ -259,12 +259,13 @@ public class PGliteProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryP
     }
 
     // Arrays and composite values arrive as JSON; their text is what the grid shows and the JSON viewer opens.
-    private static object ToValue(JsonElement value) => value.ValueKind switch
+    private static object ToValue(JsonElement value, string? columnType) => value.ValueKind switch
     {
         JsonValueKind.Null or JsonValueKind.Undefined => null!,
         JsonValueKind.Number => value.TryGetInt64(out var whole) ? whole : value.GetDouble(),
         JsonValueKind.True => true,
         JsonValueKind.False => false,
+        JsonValueKind.String when columnType == "bytea" && value.GetString() is ['\\', 'x', .. var hex] => Convert.FromHexString(hex),
         JsonValueKind.String => value.GetString() ?? "",
         _ => value.GetRawText()
     };

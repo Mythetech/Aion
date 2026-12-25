@@ -37,7 +37,8 @@ public class SqlChangeGenerator : ISqlChangeGenerator
         }
 
         var missingKeys = result.MissingPrimaryKeyColumns;
-        if (needsPrimaryKey && missingKeys.Count > 0)
+        // A plan shown in place of the rows leaves no columns, and each change still has to hold its key.
+        if (needsPrimaryKey && result.Columns.Count > 0 && missingKeys.Count > 0)
         {
             return new SqlGenerationResult([], false,
                 $"The results must include the primary key column(s) {string.Join(", ", missingKeys)} to update or delete rows");

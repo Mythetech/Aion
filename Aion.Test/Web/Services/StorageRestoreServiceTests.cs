@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Mythetech.Framework.Infrastructure.MessageBus;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using SqliteWasmBlazor;
 
@@ -20,6 +21,7 @@ public class StorageRestoreServiceTests
     private readonly JsModuleFake _js = new();
     private readonly IConnectionService _connectionService = Substitute.For<IConnectionService>();
     private readonly ISqliteWasmInitializer _sqliteInitializer = Substitute.For<ISqliteWasmInitializer>();
+    private readonly IQuerySaveService _queries = Substitute.For<IQuerySaveService>();
     private readonly StorageRestoreService _sut;
 
     public StorageRestoreServiceTests()
@@ -33,7 +35,7 @@ public class StorageRestoreServiceTests
         ]);
         var bus = Substitute.For<IMessageBus>();
         var connectionState = new ConnectionState(_connectionService, factory, bus, Substitute.For<ILogger<ConnectionState>>(), new ConnectionSecretStoreFake());
-        var queryState = new QueryState(bus, Substitute.For<IQuerySaveService>());
+        var queryState = new QueryState(bus, _queries);
 
         _sut = new StorageRestoreService(
             new IndexedDbStorageService(_js.Runtime),
@@ -81,5 +83,52 @@ public class StorageRestoreServiceTests
         await _sut.RestoreAsync();
 
         _js.CallsTo("create").ShouldHaveSingleItem().ShouldBe(["sales"]);
+    }
+
+    [Fact]
+    public async Task RestoreAsync_WhenSqliteCannotStart_StillLoadsEverythingElse()
+    {
+        _sqliteInitializer.InitializeAsync().ThrowsAsync(new InvalidOperationException("no access handle"));
+        _js.Returns("loadDatabaseMetas", """[{"name":"sales","type":6,"createdAt":"2026-01-01T00:00:00Z"}]""");
+
+        await _sut.RestoreAsync();
+
+        _js.CallsTo("create").ShouldHaveSingleItem().ShouldBe(["sales"]);
+        await _connectionService.Received(1).InitializeAsync();
+        await _queries.Received(1).LoadQueriesAsync();
+        _sut.LoadedConnections.ShouldBeTrue();
+        _sut.Problem.ShouldNotBeNull().ShouldContain("SQLite");
+    }
+
+    [Fact]
+    public async Task RestoreAsync_WhenConnectionsCannotLoad_StillLoadsQueries()
+    {
+        _connectionService.InitializeAsync().ThrowsAsync(new InvalidOperationException("storage is broken"));
+
+        await _sut.RestoreAsync();
+
+        await _queries.Received(1).LoadQueriesAsync();
+        _sut.LoadedConnections.ShouldBeFalse();
+        _sut.Problem.ShouldNotBeNull().ShouldContain("Reload the page");
+    }
+
+    [Fact]
+    public async Task RestoreAsync_WhenEverythingLoads_ReportsNoProblem()
+    {
+        await _sut.RestoreAsync();
+
+        _sut.LoadedConnections.ShouldBeTrue();
+        _sut.Problem.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RestoreAsync_WhenQueriesCannotLoad_SaysSo()
+    {
+        _queries.LoadQueriesAsync().ThrowsAsync(new InvalidOperationException("storage is broken"));
+
+        await _sut.RestoreAsync();
+
+        _sut.LoadedConnections.ShouldBeTrue();
+        _sut.Problem.ShouldNotBeNull().ShouldContain("Reload the page");
     }
 }

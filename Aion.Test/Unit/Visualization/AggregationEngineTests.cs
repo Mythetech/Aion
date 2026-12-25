@@ -434,4 +434,25 @@ public class AggregationEngineTests
             Rows = rows
         };
     }
+
+    [Theory]
+    [InlineData(AggregateFunction.Sum)]
+    [InlineData(AggregateFunction.Avg)]
+    [InlineData(AggregateFunction.Min)]
+    [InlineData(AggregateFunction.Max)]
+    public void AGroupWithNothingToMeasure_IsLeftOut(AggregateFunction function)
+    {
+        var result = CreateResult(
+            ["region", "temperature"],
+            [
+                new() { ["region"] = "north", ["temperature"] = -4 },
+                new() { ["region"] = "south", ["temperature"] = null! },
+                new() { ["region"] = "west", ["temperature"] = "n/a" }
+            ]);
+
+        var agg = _sut.Aggregate(result, "region", "temperature", function);
+
+        agg.Labels.ShouldBe(["north"]);
+        agg.Values.ShouldBe([-4.0]);
+    }
 }

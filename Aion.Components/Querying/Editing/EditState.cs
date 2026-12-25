@@ -93,6 +93,31 @@ public class EditState
     }
 
     /// <summary>
+    /// Remove the changes that were applied, keeping any made since.
+    /// </summary>
+    /// <returns>False when one of them was undone meanwhile, which came too late.</returns>
+    public bool RemoveChanges(IReadOnlyCollection<PendingChange> applied)
+    {
+        bool allStillWanted;
+        lock (_lock)
+        {
+            allStillWanted = applied.All(IsStillWanted);
+            var ids = applied.Select(c => c.Id).ToHashSet();
+            _pendingChanges.RemoveAll(c => ids.Contains(c.Id));
+        }
+
+        OnStateChanged();
+        return allStillWanted;
+    }
+
+    private bool IsStillWanted(PendingChange applied) => GetChangeForRow(applied.RowIndex) switch
+    {
+        null => false,
+        { Type: ChangeType.Update } current => applied.Type == ChangeType.Update && !applied.GetModifiedColumns().Except(current.GetModifiedColumns()).Any(),
+        _ => true
+    };
+
+    /// <summary>
     /// Discard all pending changes.
     /// </summary>
     public void DiscardAllChanges()

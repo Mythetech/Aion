@@ -40,4 +40,15 @@ public class JsonTreeViewTests : AionBunitContext
 
         Rows(cut).ShouldBe(["values Array 5", "0 42", "1 true", "2 Null", "3 Object 1", "name x", "4 Array 1", "0 7"]);
     }
+
+    [Theory]
+    [InlineData("2026-03-04T10:30:00Z")]
+    [InlineData("2026-03-04")]
+    [InlineData("1.2")]
+    public void TextThatLooksLikeADate_IsShownAsItIs(string text)
+    {
+        var cut = Render($$"""{"value": "{{text}}"}""");
+
+        Rows(cut).ShouldBe([$"value {text}"]);
+    }
 }

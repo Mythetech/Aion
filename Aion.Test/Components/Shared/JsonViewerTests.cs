@@ -77,4 +77,35 @@ public class JsonViewerTests : AionBunitContext
         var dialogEditor = dialog.FindComponent<BlazorMonaco.Editor.StandaloneCodeEditor>().Instance.Id;
         panelEditor.ShouldNotBe(dialogEditor);
     }
+
+    [Theory]
+    [InlineData("{1,2,3}", "pretty")]
+    [InlineData("{1,2,3}", "formatted")]
+    [InlineData("{1,2,3}", "raw")]
+    [InlineData("""{"a": 1, "a": 2}""", "pretty")]
+    [InlineData("""{"a": "1", "a": "2"}""", "pretty")]
+    public void TextTheViewerCannotReadAsJson_IsShownAsItIs(string text, string viewMode)
+    {
+        // Arrange & Act
+        var cut = Render<JsonViewer>(p => p
+            .Add(x => x.Json, text)
+            .Add(x => x.ViewMode, viewMode));
+
+        // Assert
+        cut.Find(".json-viewer-body pre").TextContent.ShouldContain(text);
+        cut.FindComponent<MtCopyButton>().Instance.Text.ShouldBe(text);
+    }
+
+    [Fact]
+    public async Task ValueThatChangesBetweenTextAndJson_ShowsEachAsItIs()
+    {
+        var cut = Render<JsonViewer>(p => p.Add(x => x.Json, "{a,b}"));
+        cut.Find(".json-viewer-body pre").TextContent.ShouldContain("{a,b}");
+
+        await cut.InvokeAsync(() => cut.Render(p => p.Add(x => x.Json, Json)));
+        cut.FindAll(".json-viewer-body pre").ShouldBeEmpty();
+
+        await cut.InvokeAsync(() => cut.Render(p => p.Add(x => x.Json, "{c}")));
+        cut.Find(".json-viewer-body pre").TextContent.ShouldContain("{c}");
+    }
 }

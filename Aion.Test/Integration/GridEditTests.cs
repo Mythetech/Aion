@@ -6,6 +6,7 @@ using Aion.Components.Querying.Editing;
 using Aion.Components.Shared.Snackbar.Commands;
 using Aion.Contracts.Connections;
 using Aion.Contracts.Database;
+using Aion.Contracts.Queries.Editing;
 using Aion.Core.Database;
 using Aion.Core.Database.SqlServer;
 using Aion.Test.TestDoubles;
@@ -26,10 +27,8 @@ public abstract class GridEditTestBase(IDatabaseProvider provider, string connec
     protected async Task RunAsync(string sql) =>
         (await provider.ExecuteQueryAsync(connectionString, sql, CancellationToken.None)).Error.ShouldBeNull();
 
-    /// <returns>The table the tab edits after entering edit mode from the SQL, or the reason it was refused.</returns>
-    protected async Task<string> EnterEditModeAsync(string sql)
+    private (ConnectionState State, ConnectionModel Connection) Connect(IMessageBus bus)
     {
-        var bus = Substitute.For<IMessageBus>();
         var factory = Substitute.For<IDatabaseProviderFactory>();
         factory.GetProvider(provider.DatabaseType).Returns(provider);
         var connection = new ConnectionModel
@@ -44,6 +43,41 @@ public abstract class GridEditTestBase(IDatabaseProvider provider, string connec
             .Returns(call => provider.GetTablesAsync(call.ArgAt<string>(0), call.ArgAt<string>(1)));
         var state = new ConnectionState(connections, factory, bus,
             NullLogger<ConnectionState>.Instance, new ConnectionSecretStoreFake()) { Connections = [connection] };
+        return (state, connection);
+    }
+
+    /// <summary>Renames the first <paramref name="rows"/> rows of a table of ids and names, as the Apply button does.</summary>
+    /// <returns>What the user is told.</returns>
+    protected async Task<AddNotification> ApplyRenamesAsync(string schema, int rows, bool inOpenTransaction, string? meanwhile = null)
+    {
+        var bus = Substitute.For<IMessageBus>();
+        var (state, connection) = Connect(bus);
+        var sql = $"SELECT * FROM {schema}.{Table} ORDER BY id";
+        var tab = new QueryModel { Query = sql, ConnectionId = connection.Id, DatabaseName = databaseName, UseTransaction = inOpenTransaction };
+        var shown = await state.ExecuteQueryAsync(tab, CancellationToken.None);
+        var edits = new EditState { IsEditMode = true };
+        for (var row = 0; row < rows; row++) edits.UpdateCell(row, "name", $"renamed {row}", shown.Rows[row]);
+        if (meanwhile != null) await RunAsync(meanwhile);
+
+        await new PendingChangesApplier(new PendingChangesSqlBuilder(state, new SqlChangeGenerator()), state, bus, NullLogger<PendingChangesApplier>.Instance)
+            .Consume(new ApplyPendingChanges(tab, edits, EditableQueryResult.FromQueryResult(shown, Table, schema, databaseName, connection.Id,
+                [new ColumnInfo { Name = "id", IsPrimaryKey = true }, new ColumnInfo { Name = "name" }])));
+        if (inOpenTransaction) await state.CommitTransactionAsync(tab);
+
+        return bus.ReceivedCalls().Select(call => call.GetArguments()[0]).OfType<AddNotification>().First();
+    }
+
+    protected async Task<long> CountRenamedAsync(string schema)
+    {
+        var counted = await provider.ExecuteQueryAsync(connectionString, $"SELECT COUNT(*) AS n FROM {schema}.{Table} WHERE name LIKE 'renamed%'", CancellationToken.None);
+        return Convert.ToInt64(counted.Rows[0]["n"]);
+    }
+
+    /// <returns>The table the tab edits after entering edit mode from the SQL, or the reason it was refused.</returns>
+    protected async Task<string> EnterEditModeAsync(string sql)
+    {
+        var bus = Substitute.For<IMessageBus>();
+        var (state, connection) = Connect(bus);
         var tabs = new QueryState(bus, Substitute.For<IQuerySaveService>());
         var tab = tabs.AddQuery("q");
         tab.ConnectionId = connection.Id;
@@ -102,6 +136,47 @@ public class SqlServerGridEditTests(SqlServerContainerFixture server)
         await RunAsync($"CREATE SYNONYM dbo.{Table} FOR sys.objects");
 
         (await EnterEditModeAsync($"SELECT * FROM {Table}")).ShouldContain("not found");
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public async Task RowsOfATableWhoseTriggerWritesAnAuditRow_AreEdited(int rows, bool inOpenTransaction)
+    {
+        await CreateWithTriggerAsync($"AFTER UPDATE AS BEGIN INSERT INTO dbo.{Table}_audit SELECT name FROM deleted; INSERT INTO dbo.{Table}_audit SELECT name FROM inserted; END");
+
+        var told = await ApplyRenamesAsync("dbo", rows, inOpenTransaction);
+
+        told.Message.ShouldStartWith($"Applied {rows} change(s)");
+        (await CountRenamedAsync("dbo")).ShouldBe(rows);
+    }
+
+    [Fact]
+    public async Task RowOfATableWhoseTriggerWritesTheChangeItself_IsEdited()
+    {
+        await CreateWithTriggerAsync($"INSTEAD OF UPDATE AS BEGIN INSERT INTO dbo.{Table}_audit VALUES ('x'), ('y'); UPDATE t SET name = i.name FROM dbo.{Table} t JOIN inserted i ON i.id = t.id; END");
+
+        (await ApplyRenamesAsync("dbo", 1, inOpenTransaction: false)).Message.ShouldStartWith("Applied 1 change(s)");
+        (await CountRenamedAsync("dbo")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RowDeletedMeanwhile_IsReported_EvenWhenATriggerStillWritesARow()
+    {
+        await CreateWithTriggerAsync($"AFTER UPDATE AS INSERT INTO dbo.{Table}_audit VALUES ('updated')");
+
+        var told = await ApplyRenamesAsync("dbo", 1, inOpenTransaction: false, meanwhile: $"DELETE FROM dbo.{Table} WHERE id = 1");
+
+        told.Message.ShouldContain("affected 0 rows");
+    }
+
+    private async Task CreateWithTriggerAsync(string trigger)
+    {
+        await RunAsync($"CREATE TABLE dbo.{Table} (id INT PRIMARY KEY, name NVARCHAR(50)); CREATE TABLE dbo.{Table}_audit (name NVARCHAR(50));");
+        await RunAsync($"INSERT INTO dbo.{Table} VALUES (1, 'a'), (2, 'b')");
+        await RunAsync($"CREATE TRIGGER dbo.tr_{Table} ON dbo.{Table} {trigger}");
     }
 
     [Theory]

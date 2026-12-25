@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Aion.Contracts.Database;
 using Aion.Contracts.Database.Dialects;
@@ -9,6 +10,9 @@ namespace Aion.Web.Providers;
 public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryPlanParsingProvider, IDatabaseRowEditingProvider,
     IEstimatedQueryPlanProvider, IManagedDatabaseProvider, ISqlDialectProvider, IDatabaseViewProvider
 {
+    private const string StillRunningMessage =
+        "Stopped waiting for the statement. SQLite in the browser can't interrupt one, so its changes may still be made. Check the data before running it again.";
+
     private const string TransactionNotOpenMessage = "This transaction is no longer open. Roll back to clear it.";
 
     private readonly ISqliteWasmDatabaseService _databaseService;
@@ -194,15 +198,20 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
             if (IsNonQuery(query))
             {
                 var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
-                result.RowsAffected = IsDataModification(query) ? affected : null;
+                result.RowsAffected = IsDataModification(query) ? await CountChangesAsync(conn, null, affected, cancellationToken) : null;
                 return result;
             }
 
             using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
 
             await QueryResultReader.ReadAsync(reader, result, cancellationToken);
+            SqliteWasmNumbers.Restore(result);
 
             return result;
+        }
+        catch (OperationCanceledException) when (SqliteStatements.MayChangeData(query))
+        {
+            return new QueryResult { Error = StillRunningMessage, Cancelled = true };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -346,13 +355,18 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
             using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
 
             await QueryResultReader.ReadAsync(reader, result, cancellationToken);
+            SqliteWasmNumbers.Restore(result);
 
             if (IsDataModification(query))
             {
-                result.RowsAffected = reader.RecordsAffected;
+                result.RowsAffected = await CountChangesAsync(entry.Connection, entry.Transaction, reader.RecordsAffected, cancellationToken);
             }
 
             return result;
+        }
+        catch (OperationCanceledException) when (SqliteStatements.MayChangeData(query))
+        {
+            return new QueryResult { Error = StillRunningMessage, Cancelled = true };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -476,6 +490,18 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
         return trimmed.StartsWith("INSERT", StringComparison.OrdinalIgnoreCase)
             || trimmed.StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase)
             || trimmed.StartsWith("DELETE", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The library reports 0 for a count from 256 up, so SQLite itself is asked before saying nothing changed.
+    private static async Task<int> CountChangesAsync(
+        SqliteWasmConnection connection, SqliteWasmTransaction? transaction, int reported, CancellationToken cancellationToken)
+    {
+        if (reported != 0) return reported;
+
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT changes()";
+        cmd.Transaction = transaction;
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
     }
 
     private static string BuildConnectionString(string database)

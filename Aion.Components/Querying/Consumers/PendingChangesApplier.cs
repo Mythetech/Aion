@@ -52,10 +52,11 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
             return;
         }
 
+        var changes = editState.PendingChanges.ToList();
         PendingChangesSql plan;
         try
         {
-            plan = await _sqlBuilder.BuildAsync(editableResult, editState.PendingChanges);
+            plan = await _sqlBuilder.BuildAsync(editableResult, changes);
         }
         catch (Exception ex)
         {
@@ -95,12 +96,25 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
             return;
         }
 
-        editState.DiscardAllChanges();
+        editableResult.TakeOver(changes);
+        var allStillWanted = editState.RemoveChanges(changes);
 
         await _bus.PublishAsync(new AddNotification(
             inTabTransaction
                 ? $"Applied {generation.StatementCount} change(s) in this tab's open transaction. Commit to keep them."
                 : $"Applied {generation.StatementCount} change(s) successfully", Severity.Success));
+
+        if (!allStillWanted)
+        {
+            await _bus.PublishAsync(new AddNotification("A change you undid was already being saved. Check the rows, and edit them again if needed.", Severity.Warning));
+        }
+
+        if (editState.HasChanges)
+        {
+            // Reloading would drop them, because they refer to the rows on screen.
+            await _bus.PublishAsync(new AddNotification("Edits made in the meantime are still pending. Apply or discard them, then run the query again.", Severity.Info));
+            return;
+        }
 
         await ReloadRowsAsync(query, editableResult);
     }
@@ -108,7 +122,8 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
     private async Task ReloadRowsAsync(QueryModel query, EditableQueryResult editableResult)
     {
         var showsSameDatabase = query.ConnectionId == editableResult.ConnectionId && query.DatabaseName == editableResult.SourceDatabase;
-        if (query.ResultSql is not { } sql || !showsSameDatabase || EditableQueryParser.Parse(sql).Target == null)
+        var showsRows = query is { ResultKind: QueryResultKind.Results, Result.Success: true };
+        if (query.ResultSql is not { } sql || !showsRows || !showsSameDatabase || EditableQueryParser.Parse(sql).Target == null)
         {
             await _bus.PublishAsync(new AddNotification("Run the query again to see the rows as they are now.", Severity.Info));
             return;
@@ -144,7 +159,7 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
                 var problem = DescribeProblem(statement, result, editableResult);
                 if (problem != null)
                 {
-                    return await AbandonAsync(plan, transactionId, problem, statement.ExpectsSingleRow && result.RowsAffected > 1);
+                    return await AbandonAsync(plan, transactionId, problem, statement.ExpectsSingleRow && RowsChanged(result) > 1);
                 }
             }
 
@@ -163,6 +178,8 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
         }
     }
 
+    private static int? RowsChanged(QueryResult result) => result.LastStatementRowsAffected ?? result.RowsAffected;
+
     private static string? DescribeProblem(GeneratedStatement statement, QueryResult result, EditableQueryResult editableResult)
     {
         if (!string.IsNullOrEmpty(result.Error))
@@ -171,7 +188,7 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
         }
 
         // A null count means the provider cannot tell, which is not evidence of a problem.
-        if (statement.ExpectsSingleRow && result.RowsAffected is { } affected && affected != 1)
+        if (statement.ExpectsSingleRow && RowsChanged(result) is { } affected && affected != 1)
         {
             var hint = affected == 0 ? " The row may have been changed or deleted since it was loaded." : "";
             return $"{DescribeChange(statement.Change, editableResult)} affected {affected} rows instead of 1.{hint}";

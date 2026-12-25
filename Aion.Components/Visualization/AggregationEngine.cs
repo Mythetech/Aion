@@ -52,7 +52,9 @@ public class AggregationEngine
 
         var groups = result.Rows
             .GroupBy(row => FormatKey(GetValue(row, groupByColumn)))
-            .Select(g => new Group(g.Key, ComputeAggregate(g, measureColumn, function)))
+            .Select(g => (Label: g.Key, Value: ComputeAggregate(g, measureColumn, function)))
+            .Where(g => g.Value.HasValue)
+            .Select(g => new Group(g.Label, g.Value!.Value))
             .ToList();
 
         var ordered = Order(groups, sort);
@@ -167,7 +169,8 @@ public class AggregationEngine
         };
     }
 
-    private static double ComputeAggregate(
+    /// <returns>Null when the group has nothing to measure, as SQL aggregates return NULL for it.</returns>
+    private static double? ComputeAggregate(
         IEnumerable<Dictionary<string, object>> group,
         string? measureColumn,
         AggregateFunction function)
@@ -182,7 +185,7 @@ public class AggregationEngine
             .ToList();
 
         if (numericValues.Count == 0)
-            return 0;
+            return null;
 
         return function switch
         {
