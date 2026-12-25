@@ -415,4 +415,18 @@ public class InBrowserProviderTests
 
         result.Rows[0].ShouldBe(new Dictionary<string, object> { ["at"] = 1734998400123456L, ["odd"] = 1.5 });
     }
+
+    [Theory]
+    [InlineData("SELECT * FROM t", false)]
+    [InlineData("-- update later\nSELECT * FROM t", false)]
+    [InlineData("WITH a AS (SELECT 1) SELECT * FROM a", false)]
+    [InlineData("PRAGMA table_info(t)", false)]
+    [InlineData("SELECT replace(name, 'delete', '') FROM t", false)]
+    [InlineData("SELECT 1; DELETE FROM t", true)]
+    [InlineData("update t set x = 1", true)]
+    [InlineData("WITH a AS (SELECT 1) DELETE FROM t", true)]
+    [InlineData("REPLACE INTO t VALUES (1)", true)]
+    [InlineData("DROP TABLE t", true)]
+    public void SqliteStatementsThatMayStillChangeDataOnceCancelled_AreRecognized(string sql, bool expected) =>
+        SqliteStatements.MayChangeData(sql).ShouldBe(expected);
 }

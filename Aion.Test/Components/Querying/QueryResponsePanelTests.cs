@@ -584,6 +584,19 @@ public class QueryResponsePanelTests : AionBunitContext
     }
 
     [Fact]
+    public void CancelledRunThatMayStillFinish_SaysSo()
+    {
+        // Arrange
+        Complete(new QueryResult { Error = "Its changes may still be made.", Cancelled = true });
+
+        // Act
+        var cut = Render<QueryResponsePanel>();
+
+        // Assert
+        cut.Find(".query-cancelled").TextContent.ShouldBe("Its changes may still be made.");
+    }
+
+    [Fact]
     public void CopyError_HandsTheFullRawErrorToTheCopyButton()
     {
         // Arrange

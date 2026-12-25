@@ -121,6 +121,8 @@ public class ConnectionState
     public const string ActualPlanInTransactionMessage =
         "Actual query plans can't be captured while this tab has an open transaction. Commit or roll back first, or turn off the actual plan.";
 
+    public const string CancelledMessage = "The query was cancelled before it finished.";
+
     public const string NoEstimatedPlansMessage = "This database engine can't show estimated plans.";
 
     public const string NoActualPlansMessage = "This database engine can't capture actual plans.";
@@ -178,7 +180,7 @@ public class ConnectionState
             }
             catch (OperationCanceledException)
             {
-                result = new QueryResult { Error = "Query cancelled", Cancelled = true };
+                result = new QueryResult { Error = CancelledMessage, Cancelled = true };
                 query.SetResult(result);
                 return (result, new QueryExecuted(query) { RunKind = kind }, null);
             }

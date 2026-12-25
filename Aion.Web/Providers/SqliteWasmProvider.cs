@@ -10,6 +10,9 @@ namespace Aion.Web.Providers;
 public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQueryPlanParsingProvider, IDatabaseRowEditingProvider,
     IEstimatedQueryPlanProvider, IManagedDatabaseProvider, ISqlDialectProvider, IDatabaseViewProvider
 {
+    private const string StillRunningMessage =
+        "Stopped waiting for the statement. SQLite in the browser can't interrupt one, so its changes may still be made. Check the data before running it again.";
+
     private const string TransactionNotOpenMessage = "This transaction is no longer open. Roll back to clear it.";
 
     private readonly ISqliteWasmDatabaseService _databaseService;
@@ -206,6 +209,10 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
 
             return result;
         }
+        catch (OperationCanceledException) when (SqliteStatements.MayChangeData(query))
+        {
+            return new QueryResult { Error = StillRunningMessage, Cancelled = true };
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             result.Error = ex.Message;
@@ -356,6 +363,10 @@ public class SqliteWasmProvider : IDatabaseProvider, IDatabaseIndexProvider, IQu
             }
 
             return result;
+        }
+        catch (OperationCanceledException) when (SqliteStatements.MayChangeData(query))
+        {
+            return new QueryResult { Error = StillRunningMessage, Cancelled = true };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
