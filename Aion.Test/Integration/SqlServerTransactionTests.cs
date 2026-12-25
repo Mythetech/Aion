@@ -83,7 +83,7 @@ public class SqlServerTransactionTests(SqlServerContainerFixture server)
         var cancelled = await Provider.ExecuteInTransactionAsync(ConnectionString,
             "SET XACT_ABORT ON; WAITFOR DELAY '00:00:30'", transaction.Id, cancellation.Token);
 
-        cancelled.TransactionEnded.ShouldBeTrue();
+        cancelled.TransactionEnded.ShouldBeTrue($"Error: {cancelled.Error ?? "none"}, Cancelled: {cancelled.Cancelled}");
         cancelled.Success.ShouldBeFalse();
     }
 
