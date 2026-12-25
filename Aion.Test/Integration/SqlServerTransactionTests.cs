@@ -88,6 +88,23 @@ public class SqlServerTransactionTests(SqlServerContainerFixture server)
     }
 
     [Fact]
+    public async Task SessionKilledWhileRowsAreRead_IsReported_AndLaterStatementsDoNotRun()
+    {
+        var transaction = await BeginWithTwoRowsAsync();
+        var session = (await RunInAsync(transaction, "SELECT @@SPID AS id")).Rows.Single()["id"];
+        var reading = RunInAsync(transaction, "SELECT TOP 5000000 a.name FROM sys.all_objects a CROSS JOIN sys.all_objects b");
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+
+        await RunAsync($"KILL {session}");
+        var killed = await reading;
+        var later = await RunInAsync(transaction, $"DELETE FROM {Table}");
+
+        killed.TransactionEnded.ShouldBeTrue($"Error: {killed.Error ?? "none"}");
+        later.Error.ShouldNotBeNull();
+        (await CountAsync()).ShouldBe(2);
+    }
+
+    [Fact]
     public async Task NestedTransactionThatCommits_LeavesTheOuterOneOpen()
     {
         var transaction = await BeginWithTwoRowsAsync();

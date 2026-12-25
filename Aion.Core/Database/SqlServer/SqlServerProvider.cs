@@ -584,6 +584,7 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
         }
 
         var result = new QueryResult();
+        var lostConnection = false;
 
         try
         {
@@ -601,11 +602,13 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            result.SetError(SqlServerErrors.ToQueryError(ex, query, open.HasEnded ? $"{ex.Message} {DescribeEnd(ex)}" : null));
+            lostConnection = SqlServerErrors.LostConnection(ex);
+            var ended = lostConnection || open.HasEnded;
+            result.SetError(SqlServerErrors.ToQueryError(ex, query, ended ? $"{ex.Message} {DescribeEnd(ex)}" : null));
         }
 
         // SqlClient runs a command whose transaction has ended without one, where it commits on its own.
-        if (open.HasEnded)
+        if (lostConnection || open.HasEnded)
         {
             await ReleaseAsync(transactionId);
             result.TransactionEnded = true;
@@ -618,9 +621,10 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
     private static void CountLastStatement(SqlCommand command, QueryResult result) =>
         command.StatementCompleted += (_, completed) => result.LastStatementRowsAffected = completed.RecordCount;
 
+    // Only the connection is closed, because disposing the transaction throws while SqlClient is closing a lost connection.
     private async Task ReleaseAsync(string transactionId)
     {
-        if (_activeTransactions.TryRemove(transactionId, out var ended)) await ended.DisposeAsync();
+        if (_activeTransactions.TryRemove(transactionId, out var ended)) await ended.Connection.DisposeAsync();
     }
 
     // A changed transaction count means the statement ended the transaction itself, by a commit as easily as a rollback.
