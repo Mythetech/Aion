@@ -37,6 +37,12 @@ function openDb() {
     return dbPromise;
 }
 
+// A failed write always raises abort, while error is missing when a full disk stops the commit.
+function settle(tx, resolve, reject) {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('The browser gave up on the write.'));
+}
+
 export async function requestPersistence() {
     if (navigator.storage && navigator.storage.persist) {
         await navigator.storage.persist();
@@ -48,8 +54,7 @@ export async function saveConnection(connectionJson) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction('connections', 'readwrite');
         tx.objectStore('connections').put(JSON.parse(connectionJson));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
 
@@ -68,8 +73,7 @@ export async function deleteConnection(id) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction('connections', 'readwrite');
         tx.objectStore('connections').delete(id);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
 
@@ -78,8 +82,7 @@ export async function saveQuery(queryJson) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction('queries', 'readwrite');
         tx.objectStore('queries').put(JSON.parse(queryJson));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
 
@@ -98,8 +101,7 @@ export async function deleteQuery(id) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction('queries', 'readwrite');
         tx.objectStore('queries').delete(id);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
 
@@ -108,8 +110,7 @@ export async function saveDatabaseMeta(metaJson) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction('databases', 'readwrite');
         tx.objectStore('databases').put(JSON.parse(metaJson));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
 
@@ -128,8 +129,7 @@ export async function deleteDatabaseMeta(name) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction('databases', 'readwrite');
         tx.objectStore('databases').delete(name);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
 
@@ -138,8 +138,7 @@ export async function saveSettings(settingsId, json) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction('settings', 'readwrite');
         tx.objectStore('settings').put({ settingsId, json, updatedAt: new Date().toISOString() });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
 
@@ -153,8 +152,7 @@ export async function replaceHistory(entriesJson) {
         for (const entry of entries) {
             store.put(entry);
         }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
 
@@ -196,7 +194,6 @@ export async function clearAll() {
         for (const name of storeNames) {
             tx.objectStore(name).clear();
         }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        settle(tx, resolve, reject);
     });
 }
