@@ -1,0 +1,30 @@
+@using Aion.Components.Theme
+@using Mythetech.Framework.Components.Buttons
+@using Microsoft.JSInterop
+
+<AionThemeProvider @ref="_themeProvider" />
+
+<div class="already-open">
+    <MudAlert Severity="Severity.Info">
+        <MudText Typo="Typo.subtitle1">Aion is already open in another tab</MudText>
+        <MudText Typo="Typo.body2">Its databases and queries can only be used from one tab at a time. Go back to that tab, or close it and try again here.</MudText>
+        <MtButton Class="mt-3" Variant="Variant.Outlined" Color="Color.Primary" OnClick="TryAgain">Try again</MtButton>
+    </MudAlert>
+</div>
+
+@code {
+    [Inject] protected NavigationManager Navigation { get; set; } = default!;
+    [Inject] protected IJSRuntime JS { get; set; } = default!;
+
+    private AionThemeProvider _themeProvider = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        await _themeProvider.RefreshSystemPreferenceAsync();
+        await JS.InvokeVoidAsync("aionSplash.hide");
+    }
+
+    private void TryAgain() => Navigation.Refresh(forceReload: true);
+}

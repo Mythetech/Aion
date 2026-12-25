@@ -65,6 +65,9 @@ public class QueryState : IConsumer<QueryChanged>
     /// </summary>
     public Task InitializeAsync() => _initialization ??= LoadSavedTabsAsync();
 
+    /// <summary>Whether the saved tabs couldn't be read, so the default tab is shown instead.</summary>
+    public bool FailedToLoad { get; private set; }
+
     private async Task LoadSavedTabsAsync()
     {
         IEnumerable<QueryModel>? queries = null;
@@ -76,6 +79,7 @@ public class QueryState : IConsumer<QueryChanged>
         {
             // The app stays usable with the default tab; the saved tabs stay in storage for the next start.
             _logger.LogError(ex, "Failed to load the saved query tabs");
+            FailedToLoad = true;
         }
 
         if (queries?.Count() >= 1)

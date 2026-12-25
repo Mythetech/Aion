@@ -58,6 +58,7 @@ builder.Services.AddSingleton<SampleDatabaseProvisioner>();
 builder.Services.AddSingleton<BrowserStorageCleaner>();
 builder.Services.AddSingleton<ISqliteWasmInitializer, SqliteWasmInitializer>();
 builder.Services.AddSingleton<StorageRestoreService>();
+builder.Services.AddSingleton<BrowserTabLock>();
 builder.Services.AddSingleton<IConnectionPrompt, BrowserConnectionPrompt>();
 builder.Services.AddSingleton<IConnectionSecretStore, NoConnectionSecretStore>();
 

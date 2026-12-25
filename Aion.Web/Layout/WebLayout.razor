@@ -4,6 +4,7 @@
 @using Aion.Components.History
 @using Aion.Components.Querying
 @using Aion.Components.Shared.Snackbar
+@using Aion.Components.Shared.Snackbar.Commands
 @using Aion.Components.Shared.Dialogs
 @using Aion.Components.Settings.Commands
 @using Aion.Components.Infrastructure
@@ -144,7 +145,11 @@
                 _initialized = true;
 
                 await RestoreService.RestoreAsync();
-                await CheckOnboardingAsync();
+                if (RestoreService.Problem is { } problem)
+                    await Bus.PublishAsync(new AddNotification(problem, MudBlazor.Severity.Warning));
+                // Without the saved connections, a returning user would look like a new one.
+                if (RestoreService.LoadedConnections)
+                    await CheckOnboardingAsync();
             }
             catch (Exception ex)
             {
@@ -256,7 +261,7 @@
 
             await CheckOnboardingAsync();
 
-            await Bus.PublishAsync(new Aion.Components.Shared.Snackbar.Commands.AddNotification(
+            await Bus.PublishAsync(new AddNotification(
                 "All data cleared", MudBlazor.Severity.Success));
         }
     }

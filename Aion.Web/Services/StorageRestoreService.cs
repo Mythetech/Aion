@@ -36,6 +36,11 @@ public class StorageRestoreService
         _logger = logger;
     }
 
+    /// <summary>What couldn't be restored, for the user, or null when everything was.</summary>
+    public string? Problem { get; private set; }
+
+    public bool LoadedConnections { get; private set; }
+
     public bool HasRestoredData => _connectionState.Connections.Count > 0;
 
     // App and WebLayout both wait on the restore, so every caller shares one run instead of reloading
@@ -44,32 +49,43 @@ public class StorageRestoreService
 
     private async Task RestoreCoreAsync()
     {
+        // Each step runs even when an earlier one fails, so one broken engine never hides the rest of the user's data.
+        var sqliteStarted = await TryAsync(_sqliteInitializer.InitializeAsync, "start SQLite");
+        await TryAsync(OpenDatabasesAsync, "open the stored databases");
+        LoadedConnections = await TryAsync(_connectionState.InitializeAsync, "load connections");
+        var loadedQueries = await TryAsync(_queryState.InitializeAsync, "load queries") && !_queryState.FailedToLoad;
+
+        Problem = (LoadedConnections && loadedQueries, sqliteStarted) switch
+        {
+            (false, _) => "Some of your saved data couldn't be loaded. Reload the page to try again.",
+            (_, false) => "SQLite couldn't start, so SQLite databases can't be opened. Reload the page to try again.",
+            _ => null
+        };
+
+        await _historyState.InitializeAsync();
+    }
+
+    private async Task OpenDatabasesAsync()
+    {
+        foreach (var meta in await _storage.LoadDatabaseMetasAsync())
+        {
+            await TryAsync(
+                () => _providerFactory.GetProvider(meta.Type) is IManagedDatabaseProvider managed ? managed.EnsureDatabaseAsync(meta.Name) : Task.CompletedTask,
+                $"open {meta.Name}");
+        }
+    }
+
+    private async Task<bool> TryAsync(Func<Task> step, string description)
+    {
         try
         {
-            await _sqliteInitializer.InitializeAsync();
-            var metas = await _storage.LoadDatabaseMetasAsync();
-
-            foreach (var meta in metas)
-            {
-                try
-                {
-                    if (_providerFactory.GetProvider(meta.Type) is IManagedDatabaseProvider managed)
-                        await managed.EnsureDatabaseAsync(meta.Name);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to restore database {Name}", meta.Name);
-                }
-            }
-
-            await _connectionState.InitializeAsync();
-            await _queryState.InitializeAsync();
+            await step();
+            return true;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to restore persisted data");
+            _logger.LogError(ex, "Restoring saved data failed to {Step}", description);
+            return false;
         }
-
-        await _historyState.InitializeAsync();
     }
 }
