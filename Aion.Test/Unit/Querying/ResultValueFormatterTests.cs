@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Globalization;
 using Aion.Components.Querying.Results;
 using Shouldly;
@@ -122,9 +123,53 @@ public class ResultValueFormatterTests
     [Fact]
     public void Full_KeepsEveryDigit_ForTitlesAndCopies()
     {
-        ResultValueFormatter.Full(259.96999999999997, Invariant).ShouldBe("259.96999999999997");
-        ResultValueFormatter.Full(259.9700m, Invariant).ShouldBe("259.9700");
-        ResultValueFormatter.Full(null, Invariant).ShouldBeNull();
+        ResultValueFormatter.Full(259.96999999999997).ShouldBe("259.96999999999997");
+        ResultValueFormatter.Full(259.9700m).ShouldBe("259.9700");
+        ResultValueFormatter.Full(null).ShouldBeNull();
+    }
+
+    public static TheoryData<object, string> ValuesInFull => new()
+    {
+        { new byte[] { 0x0A, 0xFF }, "0x0AFF" },
+        { Enumerable.Repeat((byte)0xAB, 40).ToArray(), "0x" + string.Concat(Enumerable.Repeat("AB", 40)) },
+        { new DateTime(2024, 3, 4, 9, 15, 30).AddTicks(1234560), "2024-03-04 09:15:30.123456" },
+        { new DateTime(2024, 3, 4, 9, 15, 30, DateTimeKind.Utc), "2024-03-04 09:15:30 +00:00" },
+        { new DateTimeOffset(2024, 3, 4, 9, 15, 30, TimeSpan.FromHours(-7)), "2024-03-04 09:15:30 -07:00" },
+        { new DateOnly(2024, 3, 4), "2024-03-04" },
+        { new TimeOnly(9, 15, 30).Add(TimeSpan.FromMilliseconds(250)), "09:15:30.25" },
+        { new TimeSpan(1, 9, 15, 30), "1.09:15:30" },
+        { 1234.5m, "1234.5" },
+        { 0.1, "0.1" },
+        { new[] { "red", "dark blue", "a\"b\\c", "", "null" }, """{red,"dark blue","a\"b\\c","","null"}""" },
+        { new int?[] { 1, null, 3 }, "{1,NULL,3}" },
+        { new[,] { { 1, 2 }, { 3, 4 } }, "{{1,2},{3,4}}" },
+        { new[] { new byte[] { 0x01 } }, """{"\\x01"}""" },
+        { Array.Empty<string>(), "{}" },
+        { new BitArray(new[] { true, false, true }), "101" }
+    };
+
+    [Theory]
+    [MemberData(nameof(ValuesInFull))]
+    public void Full_LosesNothing_WhateverTheUsersRegion(object value, string expected)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        try
+        {
+            ResultValueFormatter.Full(value).ShouldBe(expected);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    [Fact]
+    public void Arrays_ShowTheirItems()
+    {
+        Display(new[] { "red", "blue" }).ShouldBe("{red,blue}");
+        Display(new BitArray(new[] { true, false })).ShouldBe("10");
+        Display(new[] { new TimeSpan(1, 2, 3, 4), new TimeSpan(0, 0, -5, 0) }).ShouldBe("{26:03:04,-00:05:00}");
     }
 
     [Theory]

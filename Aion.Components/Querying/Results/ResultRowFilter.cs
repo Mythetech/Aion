@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Text;
 
 namespace Aion.Components.Querying.Results;
@@ -37,5 +38,5 @@ public static class ResultRowFilter
     }
 
     private static bool HasOwnDisplay(object value) =>
-        value is double or float or bool or DateTime or DateTimeOffset or DateOnly or TimeOnly or byte[];
+        value is double or float or bool or DateTime or DateTimeOffset or DateOnly or TimeOnly or Array or BitArray;
 }

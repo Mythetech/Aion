@@ -639,7 +639,7 @@
     private RenderFragment CellValue(object value, ResultGridColumn column) => __builder =>
     {
         var shown = ResultValueFormatter.Display(value, column.Type);
-        var full = ResultValueFormatter.Full(value);
+        var full = ResultValueFormatter.Full(value, column.Type);
         <span class="cell-value" title="@(shown == full && shown?.Length <= LongValueLength ? null : full)">@shown</span>
     };
 
@@ -954,16 +954,16 @@
         _view.Rows.Where(r => SelectionState.IsSelected(r.Index)).ToList();
 
     private Task CopyCellAsync(ResultRow row, string column) => FromMenuAsync(() =>
-        Bus.PublishAsync(new CopyCellToClipboard(ResultValueFormatter.Full(row.Values.GetValueOrDefault(column)) ?? "")));
+        Bus.PublishAsync(new CopyCellToClipboard(ResultValueFormatter.Full(row.Values.GetValueOrDefault(column), Result.ColumnType(Result.Columns.IndexOf(column))) ?? "")));
 
     private Task CopyRowAsync(ResultRow row, string format) => FromMenuAsync(() =>
-        Bus.PublishAsync(new CopyRowToClipboard(row.Values, Result.Columns, format, Result.Headers())));
+        Bus.PublishAsync(new CopyRowToClipboard(row.Values, Result.Columns, format, Result.Headers(), Result.ColumnTypes)));
 
     private Task CopyRowsAsync(IReadOnlyList<ResultRow> rows) => FromMenuAsync(() =>
-        Bus.PublishAsync(new CopySelectedRowsToClipboard(rows.Select(r => r.Values).ToList(), Result.Columns, "Csv", Result.Headers())));
+        Bus.PublishAsync(new CopySelectedRowsToClipboard(rows.Select(r => r.Values).ToList(), Result.Columns, "Csv", Result.Headers(), Result.ColumnTypes)));
 
     private Task ExportRowsAsync(IReadOnlyList<ResultRow> rows, string format) => FromMenuAsync(() =>
-        Bus.PublishAsync(new ExportSelectedRows(rows.Select(r => r.Values).ToList(), Result.Columns, format, Result.Headers())));
+        Bus.PublishAsync(new ExportSelectedRows(rows.Select(r => r.Values).ToList(), Result.Columns, format, Result.Headers(), Result.ColumnTypes)));
 
     private Task ViewRowAsJsonAsync(ResultRow row) => FromMenuAsync(async () =>
     {

@@ -1,7 +1,7 @@
-using System.Text;
 using System.Text.Json;
 using Aion.Components.Infrastructure.Commands;
 using Aion.Components.Querying.Commands;
+using Aion.Components.Querying.Results;
 using Aion.Components.Shared.Snackbar;
 using Aion.Components.Shared.Snackbar.Commands;
 using MudBlazor;
@@ -34,7 +34,7 @@ public class ResultClipboardHandler :
     {
         var text = message.Format.Equals("Json", StringComparison.OrdinalIgnoreCase)
             ? FormatRowAsJson(message.Row)
-            : FormatRowAsCsv(message.Row, message.Columns, message.Headers ?? message.Columns);
+            : ResultCsv.Write(message.Headers ?? message.Columns, message.Columns, message.ColumnTypes, [message.Row]);
 
         await _bus.PublishAsync(new CopyToClipboard(text));
         await _bus.PublishAsync(new AddNotification("Row copied to clipboard", Severity.Info));
@@ -50,7 +50,7 @@ public class ResultClipboardHandler :
 
         var text = message.Format.Equals("Json", StringComparison.OrdinalIgnoreCase)
             ? FormatRowsAsJson(message.Rows)
-            : FormatRowsAsCsv(message.Rows, message.Columns, message.Headers ?? message.Columns);
+            : ResultCsv.Write(message.Headers ?? message.Columns, message.Columns, message.ColumnTypes, message.Rows);
 
         await _bus.PublishAsync(new CopyToClipboard(text));
         await _bus.PublishAsync(new AddNotification($"{message.Rows.Count} row(s) copied to clipboard", Severity.Info));
@@ -64,49 +64,5 @@ public class ResultClipboardHandler :
     private static string FormatRowsAsJson(List<Dictionary<string, object>> rows)
     {
         return JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true });
-    }
-
-    private static string FormatRowAsCsv(Dictionary<string, object> row, List<string> columns, List<string> headers)
-    {
-        var sb = new StringBuilder();
-
-        sb.AppendLine(string.Join(",", headers.Select(EscapeCsvField)));
-
-        // Data row
-        var values = columns.Select(c => row.TryGetValue(c, out var val) ? val?.ToString() ?? "" : "");
-        sb.AppendLine(string.Join(",", values.Select(EscapeCsvField)));
-
-        return sb.ToString();
-    }
-
-    private static string FormatRowsAsCsv(List<Dictionary<string, object>> rows, List<string> columns, List<string> headers)
-    {
-        var sb = new StringBuilder();
-
-        sb.AppendLine(string.Join(",", headers.Select(EscapeCsvField)));
-
-        // Data rows
-        foreach (var row in rows)
-        {
-            var values = columns.Select(c => row.TryGetValue(c, out var val) ? val?.ToString() ?? "" : "");
-            sb.AppendLine(string.Join(",", values.Select(EscapeCsvField)));
-        }
-
-        return sb.ToString();
-    }
-
-    private static string EscapeCsvField(string? field)
-    {
-        if (string.IsNullOrEmpty(field))
-            return "";
-
-        // If the field contains a comma, quote, or newline, wrap it in quotes
-        if (field.Contains(',') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
-        {
-            // Escape existing quotes by doubling them
-            return $"\"{field.Replace("\"", "\"\"")}\"";
-        }
-
-        return field;
     }
 }

@@ -1,9 +1,8 @@
-using System.Text;
 using System.Text.Json;
 using Mythetech.Framework.Infrastructure.Files;
 using Aion.Components.Querying.Commands;
+using Aion.Components.Querying.Results;
 using Aion.Components.Shared.Snackbar.Commands;
-using ClosedXML.Excel;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
 using Mythetech.Framework.Infrastructure.MessageBus;
@@ -63,20 +62,10 @@ public class SelectedRowsExporter : IConsumer<ExportSelectedRows>
 
     private async Task ExportToCsvAsync(ExportSelectedRows message, string timestamp)
     {
-        var csv = new StringBuilder();
-
-        csv.AppendLine(string.Join(",", (message.Headers ?? message.Columns).Select(EscapeCsvField)));
-
-        // Data rows
-        foreach (var row in message.Rows)
-        {
-            var fields = message.Columns.Select(col =>
-                EscapeCsvField(row.TryGetValue(col, out var val) ? val?.ToString() ?? "" : ""));
-            csv.AppendLine(string.Join(",", fields));
-        }
+        var csv = ResultCsv.Write(message.Headers ?? message.Columns, message.Columns, message.ColumnTypes, message.Rows);
 
         var fileName = $"selected_rows_{timestamp}.csv";
-        var success = await _saveService.SaveFileAsync(fileName, csv.ToString());
+        var success = await _saveService.SaveFileAsync(fileName, csv);
 
         if (success)
         {
@@ -109,36 +98,12 @@ public class SelectedRowsExporter : IConsumer<ExportSelectedRows>
 
     private async Task ExportToExcelAsync(ExportSelectedRows message, string timestamp)
     {
-        using var workbook = new XLWorkbook();
-        var worksheet = workbook.Worksheets.Add("Selected Rows");
-
-        var headers = message.Headers ?? message.Columns;
-        for (var i = 0; i < headers.Count; i++)
-        {
-            worksheet.Cell(1, i + 1).Value = headers[i];
-        }
-
-        // Data rows
-        for (var rowIndex = 0; rowIndex < message.Rows.Count; rowIndex++)
-        {
-            var row = message.Rows[rowIndex];
-            for (var colIndex = 0; colIndex < message.Columns.Count; colIndex++)
-            {
-                var colName = message.Columns[colIndex];
-                var value = row.TryGetValue(colName, out var val) ? val : null;
-                worksheet.Cell(rowIndex + 2, colIndex + 1).Value = value?.ToString() ?? "";
-            }
-        }
-
-        worksheet.Columns().AdjustToContents();
+        var workbook = ResultWorkbook.Write("Selected Rows", message.Headers ?? message.Columns, message.Columns, message.ColumnTypes, message.Rows);
 
         var fileName = $"selected_rows_{timestamp}.xlsx";
 
-        // Saved to memory and handed over as bytes: in the browser a picked file name is not a writable path.
-        using var stream = new MemoryStream();
-        workbook.SaveAs(stream);
-
-        if (!await _saveService.SaveFileAsync(fileName, stream.ToArray()))
+        // Handed over as bytes: in the browser a picked file name is not a writable path.
+        if (!await _saveService.SaveFileAsync(fileName, workbook))
         {
             await _bus.PublishAsync(new AddNotification("Excel export cancelled", Severity.Info));
             return;
@@ -146,18 +111,5 @@ public class SelectedRowsExporter : IConsumer<ExportSelectedRows>
 
         _logger.LogInformation("Exported {Count} rows to Excel: {FileName}", message.Rows.Count, fileName);
         await _bus.PublishAsync(new AddNotification($"Exported {message.Rows.Count} rows to {fileName}", Severity.Success));
-    }
-
-    private static string EscapeCsvField(string? field)
-    {
-        if (string.IsNullOrEmpty(field))
-            return "";
-
-        if (field.Contains(',') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
-        {
-            return $"\"{field.Replace("\"", "\"\"")}\"";
-        }
-
-        return field;
     }
 }
