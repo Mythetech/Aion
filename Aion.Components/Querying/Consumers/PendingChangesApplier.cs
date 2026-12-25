@@ -144,7 +144,7 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
                 var problem = DescribeProblem(statement, result, editableResult);
                 if (problem != null)
                 {
-                    return await AbandonAsync(plan, transactionId, problem, statement.ExpectsSingleRow && result.RowsAffected > 1);
+                    return await AbandonAsync(plan, transactionId, problem, statement.ExpectsSingleRow && RowsChanged(result) > 1);
                 }
             }
 
@@ -163,6 +163,8 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
         }
     }
 
+    private static int? RowsChanged(QueryResult result) => result.LastStatementRowsAffected ?? result.RowsAffected;
+
     private static string? DescribeProblem(GeneratedStatement statement, QueryResult result, EditableQueryResult editableResult)
     {
         if (!string.IsNullOrEmpty(result.Error))
@@ -171,7 +173,7 @@ public class PendingChangesApplier : IConsumer<ApplyPendingChanges>
         }
 
         // A null count means the provider cannot tell, which is not evidence of a problem.
-        if (statement.ExpectsSingleRow && result.RowsAffected is { } affected && affected != 1)
+        if (statement.ExpectsSingleRow && RowsChanged(result) is { } affected && affected != 1)
         {
             var hint = affected == 0 ? " The row may have been changed or deleted since it was loaded." : "";
             return $"{DescribeChange(statement.Change, editableResult)} affected {affected} rows instead of 1.{hint}";

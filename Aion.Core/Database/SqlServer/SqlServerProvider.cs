@@ -344,6 +344,7 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
             await conn.OpenAsync(cancellationToken);
 
             using var cmd = new SqlCommand(query, conn);
+            CountLastStatement(cmd, result);
             using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
             await ReadResultAsync(reader, result, cancellationToken);
 
@@ -587,6 +588,7 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
         try
         {
             await using var cmd = new SqlCommand(query, open.Connection, open.Transaction);
+            CountLastStatement(cmd, result);
             await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
 
             // Grid edits apply multi-row changes in a transaction and check each statement changed exactly one row.
@@ -611,6 +613,10 @@ public class SqlServerProvider : IDatabaseProvider, IDatabaseIndexProvider, IDat
 
         return result;
     }
+
+    // RecordsAffected adds up what triggers changed too, but the server counts the statement itself last.
+    private static void CountLastStatement(SqlCommand command, QueryResult result) =>
+        command.StatementCompleted += (_, completed) => result.LastStatementRowsAffected = completed.RecordCount;
 
     private async Task ReleaseAsync(string transactionId)
     {

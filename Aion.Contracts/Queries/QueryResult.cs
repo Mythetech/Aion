@@ -43,6 +43,12 @@ public class QueryResult
     public int? RowsAffected { get; set; }
 
     /// <summary>
+    /// Like <see cref="RowsAffected"/> for the last statement alone, without the rows its triggers changed. Null when
+    /// the provider cannot tell them apart.
+    /// </summary>
+    public int? LastStatementRowsAffected { get; set; }
+
+    /// <summary>
     /// True when the transaction the statement ran in is over, so the tab must stop showing it as open.
     /// </summary>
     public bool TransactionEnded { get; set; }
@@ -100,6 +106,7 @@ public class QueryResult
             ErrorDetail = ErrorDetail,
             Cancelled = Cancelled,
             RowsAffected = RowsAffected,
+            LastStatementRowsAffected = LastStatementRowsAffected,
             TransactionEnded = TransactionEnded
         };
     }
